@@ -16,10 +16,20 @@ partial class Native
     static readonly List<int[]> trail = new();
     static string owner = "", button = "";
     static uint start;
-    static readonly Queue<string> pending = new();
-
-    static void Emit(string type, string value, string app, int duration = 0) =>
-        pending.Enqueue(JsonSerializer.Serialize(new { type, value, app, duration }));
+    static Task<ElementTarget> anchor;
+    static readonly Queue<Task<string>> pending = new();
+    static async Task<string> SerializeEvent(string type, string value, string app, int duration, Task<ElementTarget> probe)
+    {
+        ElementTarget selector = null;
+        if (probe != null)
+        {
+            try { selector = await probe.WaitAsync(TimeSpan.FromMilliseconds(600)); }
+            catch (TimeoutException) { }
+        }
+        return JsonSerializer.Serialize(new { type, value, app, duration, selector });
+    }
+    static void Emit(string type, string value, string app, int duration = 0, Task<ElementTarget> probe = null) =>
+        pending.Enqueue(SerializeEvent(type, value, app, duration, probe));
 
     static bool Allowed(string name) => name.Length > 0 && !name.Equals("electron", StringComparison.OrdinalIgnoreCase) && name != "LumaFlow";
     static nint Mouse(int code, nint msg, nint ptr)
@@ -36,6 +46,7 @@ partial class Native
                 case 0x207:
                     owner = Owner(WindowFromPoint(p)); trail.Clear();
                     if (!Allowed(owner)) break;
+                    anchor = Locate(p);
                     button = msg == 0x201 ? "left" : msg == 0x204 ? "right" : "middle";
                     start = info.time; trail.Add([p.X, p.Y, 0]); break;
                 case 0x200:
@@ -48,13 +59,13 @@ partial class Native
                     trail.Add([p.X, p.Y, elapsed]);
                     var first = trail[0];
                     if (elapsed >= 500 || trail.Any(a => Math.Abs(a[0] - first[0]) >= 3 || Math.Abs(a[1] - first[1]) >= 3))
-                        Emit("Drag", button + ":" + JsonSerializer.Serialize(trail), owner, elapsed);
-                    else Emit("Click", $"{first[0]},{first[1]},{button}", owner);
+                        Emit("Drag", button + ":" + JsonSerializer.Serialize(trail), owner, elapsed, anchor);
+                    else Emit("Click", $"{first[0]},{first[1]},{button}", owner, 0, anchor);
                     trail.Clear(); break;
                 case 0x20a:
                 case 0x20e:
                     var app = Owner(WindowFromPoint(p));
-                    if (Allowed(app)) Emit("Scroll", $"{p.X},{p.Y},{(short)(info.data >> 16)},{(msg == 0x20a ? "vertical" : "horizontal")}", app);
+                    if (Allowed(app)) Emit("Scroll", $"{p.X},{p.Y},{(short)(info.data >> 16)},{(msg == 0x20a ? "vertical" : "horizontal")}", app, 0, Locate(p));
                     break;
             }
         }

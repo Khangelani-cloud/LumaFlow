@@ -29,6 +29,23 @@ let w,
 const send = (...args) => {
   if (w && !w.isDestroyed()) w.webContents.send("event", ...args);
 };
+async function drainRecorder() {
+  const child = rec;
+  if (!child) return;
+  if (!child.draining) {
+    child.draining = new Promise((resolve) => {
+      const timer = setTimeout(() => child.kill(), 1500);
+      child.once("close", () => {
+        clearTimeout(timer);
+        if (rec === child) rec = null;
+        resolve();
+      });
+      child.stdin.on("error", () => {});
+      child.stdin.end();
+    });
+  }
+  await child.draining;
+}
 function end() {
   if (rec) {
     rec.kill();
@@ -82,12 +99,10 @@ ipcMain.handle("control", async (e, op, ...a) => {
       resize(...a);
       break;
     case "pause":
-      if (rec) {
-        rec.kill();
-        rec = null;
-      }
+      await drainRecorder();
       break;
     case "end":
+      await drainRecorder();
       end();
       break;
     case "record": {
@@ -110,7 +125,10 @@ ipcMain.handle("control", async (e, op, ...a) => {
         });
       child.on("error", () => send("stop"));
       child.on("exit", () => {
-        if (rec === child) send("stop");
+        if (rec === child && !child.draining) {
+          rec = null;
+          send("stop");
+        }
       });
       return true;
     }
@@ -198,7 +216,11 @@ ipcMain.handle("control", async (e, op, ...a) => {
           },
         );
         child.stdin.on("error", () => {});
-        child.stdin.write(JSON.stringify(value) + "\n");
+        child.stdin.write(
+          JSON.stringify(
+            a[0].selector ? { value, selector: a[0].selector } : value,
+          ) + "\n",
+        );
         if (type === "Drag") dragging = child;
         else child.stdin.end();
       });

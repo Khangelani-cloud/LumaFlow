@@ -413,6 +413,17 @@ function studio(t) {
   }
   nav("Studio");
 }
+function targetDescription(s) {
+  if (!s.selector)
+    return ["Click", "Drag", "Scroll"].includes(s.type)
+      ? "Screen coordinates"
+      : "";
+  const { Class, Label, Id } = s.selector;
+  return (
+    "UI Automation · " +
+    [Class, Label || Id || "control"].filter(Boolean).join(" ")
+  );
+}
 function editor() {
   const steps = current.steps;
   const nodes = steps
@@ -421,6 +432,7 @@ function editor() {
         `<div class="node ${selected === i ? "chosen" : ""}" draggable="true" data-drag="${i}">${B(
           icon(s.type) +
             esc(s.type) +
+            (targetDescription(s) ? " · " + esc(targetDescription(s)) : "") +
             "　" +
             esc(s.type === "Drag" ? s.value.slice(0, 33) + "…" : s.value),
           () => {
@@ -504,6 +516,11 @@ function step(s, type = "Wait") {
       if (inputStep(type)) {
         item.app = $("#target").value;
         if (!item.app) return alert("Enter target process");
+        if ($("#useElement")?.checked) {
+          if (item.app !== s.app)
+            return alert("Uncheck UI Automation to change the target process.");
+          item.selector = s.selector;
+        }
       }
       if (cond(item))
         for (let k of ["yes", "no"])
@@ -528,7 +545,14 @@ function step(s, type = "Wait") {
         Wait: "Milliseconds (0–600000)",
       }[t] || "Process name without .exe, e.g. notepad";
     $("#extra").innerHTML = inputStep(t)
-      ? field("Target process", input("target", v.app))
+      ? field("Target process", input("target", v.app)) +
+        (v.selector && v.type === t
+          ? field(
+              esc(targetDescription(v)),
+              '<input id="useElement" type="checkbox" checked>',
+            ) +
+            "<p>Uses the recorded position within this control. Uncheck to use the screen coordinates above instead.</p>"
+          : "")
       : cond({ type: t })
         ? ["yes", "no"]
             .map((k) =>
@@ -720,18 +744,27 @@ async function record(target) {
   }
 }
 async function pause() {
-  if (!rec) return;
-  paused = !paused;
-  rec.last = null;
-  await call(paused ? "pause" : "record");
+  if (!rec || rec.finishing || rec.switching) return;
+  const session = rec;
+  session.switching = true;
+  if (!paused) {
+    await call("pause");
+    paused = true;
+  } else {
+    paused = !(await call("record"));
+    if (paused) toast("Could not restart recorder");
+  }
+  session.switching = false;
+  session.last = null;
   render();
 }
 async function finish() {
-  if (!rec) return;
+  if (!rec || rec.finishing) return;
   let data = rec;
-  rec = null;
+  data.finishing = true;
   clearInterval(timer);
   await call("end");
+  rec = null;
   await call("size", "full");
   if (!data.steps.length) {
     render();
@@ -767,6 +800,7 @@ function handleEvent(event, x) {
     if (
       x.type === "Scroll" &&
       last?.type === "Scroll" &&
+      JSON.stringify(last.selector) === JSON.stringify(x.selector) &&
       last.app === x.app &&
       gap <= 100
     ) {

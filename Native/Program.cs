@@ -24,11 +24,13 @@ partial class Native
         using var host = Process.GetProcessById(parent);
         var keys = new[] { 9, 13, 27, 33, 34, 35, 36, 37, 38, 39, 40, 46, 65, 67, 86, 88, 90, 83, 80, 70, 78, 84, 87, 89 };
         var held = new HashSet<int>();
+        // Stop sampling before draining outstanding UI Automation lookups.
+        var stopRecording = Task.Run(() => Console.ReadLine());
         var hook = SetWindowsHookExW(14, callback, GetModuleHandleW(null), 0);
         if (hook == 0) throw new System.ComponentModel.Win32Exception();
         try
         {
-            while (!host.HasExited)
+            while (!host.HasExited && !stopRecording.IsCompleted)
             {
                 Application.DoEvents();
                 foreach (int k in keys)
@@ -41,11 +43,12 @@ partial class Native
                     string value = (ctrl ? "^" : "") + (Down(16) ? "+" : "") + (k >= 65 ? ((char)k).ToString().ToLowerInvariant() : "{" + (k == 33 ? "PGUP" : k == 34 ? "PGDN" : k == 27 ? "ESC" : ((Keys)k).ToString().ToUpperInvariant()) + "}");
                     Emit("Keys", value, app);
                 }
-                while (pending.TryDequeue(out var line)) Console.WriteLine(line);
+                while (pending.TryPeek(out var line) && line.IsCompleted) Console.WriteLine(pending.Dequeue().Result);
                 Thread.Sleep(5);
             }
         }
         finally { UnhookWindowsHookEx(hook); }
+        while (pending.TryDequeue(out var remaining)) Console.WriteLine(remaining.Result);
     }
     // INPUT uses the size of the largest union member (MOUSEINPUT) on x86 and x64.
     [StructLayout(LayoutKind.Sequential)]
@@ -87,16 +90,20 @@ partial class Native
         try
         {
             var op = args[0]; if (op == "record") { Record(int.Parse(args[1])); return 0; }
+            ElementTarget selector = null;
             string value = args[1], target = args[2];
             if (value == "--stdin")
             {
-                value = JsonSerializer.Deserialize<string>(Console.ReadLine()!)!;
+                using var input = JsonDocument.Parse(Console.ReadLine()!);
+                var payload = input.RootElement;
+                if (payload.ValueKind == JsonValueKind.String) value = payload.GetString();
+                else { value = payload.GetProperty("value").GetString(); selector = payload.GetProperty("selector").Deserialize<ElementTarget>(); }
                 if (op == "Drag") Task.Run(() => { Console.ReadLine(); cancelled = true; });
             }
             if (op is "Drag" or "Scroll" || op == "Click" || op == "Keys" || op == "Text")
             {
                 if (target.Length == 0 || !Front().Equals(target, StringComparison.OrdinalIgnoreCase)) throw new Exception("Expected foreground app: " + target);
-                if (op is "Click" or "Drag" or "Scroll") PlayPointer(op, value, target);
+                if (op is "Click" or "Drag" or "Scroll") PlayPointer(op, selector == null ? value : Retarget(op, value, selector, target), target);
                 else if (op == "Keys") SendKeys.SendWait(value);
                 else PlayText(value, target);
                 return 0;

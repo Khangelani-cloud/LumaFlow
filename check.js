@@ -59,6 +59,7 @@
   check($(".record"), "overlay");
   handleEvent("capture", {
     type: "Click",
+    selector: { Class: "Edit", Id: "15" },
     value: "100,100,left",
     app: "notepad",
   });
@@ -88,6 +89,13 @@
   check(
     JSON.parse(localStorage.luma).decks[0].items.at(-1).steps.length === 5,
     "persisted recording",
+  );
+  step(current.steps[1]);
+  check($("#useElement").checked, "selector enabled");
+  click("Save");
+  check(
+    current.steps[1].selector.Id === "15",
+    "selector preserved after step edit",
   );
   console.log("Stop key:", stopKey);
   return "Passed: simulated recording, persistence, onboarding, deck, button, studio, native state, foreground guard, playback, activity, settings, mini";

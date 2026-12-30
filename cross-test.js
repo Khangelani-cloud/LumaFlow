@@ -86,7 +86,10 @@ async function test() {
     const before = fs.readFileSync(log, "utf8");
     assert(before.includes("text Luma42 +{é} 中文"));
     await action("Focus", name, "");
-    for (const a of recorded) await action(a.type, a.value, name);
+    for (const a of recorded) {
+      assert(a.selector, "Missing " + a.type + " selector");
+      await action(a.type, a, name);
+    }
     const events = (s) =>
       s.split("\n").filter((x) => /^(down|up|scroll)/.test(x));
     const original = events(before),
