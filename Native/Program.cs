@@ -1,0 +1,119 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+partial class Native
+{
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    static string Front() => Owner(GetForegroundWindow());
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
+    static string Owner(IntPtr h)
+    {
+        GetWindowThreadProcessId(h, out int id);
+        try { using var p = Process.GetProcessById(id); return p.ProcessName; } catch { return ""; }
+    }
+    static bool Down(int k) => GetAsyncKeyState(k) < 0;
+    static void Record(int parent)
+    {
+        using var host = Process.GetProcessById(parent);
+        var keys = new[] { 9, 13, 27, 33, 34, 35, 36, 37, 38, 39, 40, 46, 65, 67, 86, 88, 90, 83, 80, 70, 78, 84, 87, 89 };
+        var held = new HashSet<int>();
+        var hook = SetWindowsHookExW(14, callback, GetModuleHandleW(null), 0);
+        if (hook == 0) throw new System.ComponentModel.Win32Exception();
+        try
+        {
+            while (!host.HasExited)
+            {
+                Application.DoEvents();
+                foreach (int k in keys)
+                {
+                    if (!Down(k)) { held.Remove(k); continue; }
+                    if (!held.Add(k) || Down(18) || Down(91) || Down(92)) continue;
+                    bool ctrl = Down(17);
+                    if (k >= 65 && !ctrl) continue;
+                    string app = Front(); if (!Allowed(app)) continue;
+                    string value = (ctrl ? "^" : "") + (Down(16) ? "+" : "") + (k >= 65 ? ((char)k).ToString().ToLowerInvariant() : "{" + (k == 33 ? "PGUP" : k == 34 ? "PGDN" : k == 27 ? "ESC" : ((Keys)k).ToString().ToUpperInvariant()) + "}");
+                    Emit("Keys", value, app);
+                }
+                while (pending.TryDequeue(out var line)) Console.WriteLine(line);
+                Thread.Sleep(5);
+            }
+        }
+        finally { UnhookWindowsHookEx(hook); }
+    }
+    // INPUT uses the size of the largest union member (MOUSEINPUT) on x86 and x64.
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input
+    {
+        public uint type;
+        public InputData data;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Keyboard
+    {
+        public ushort key, scan;
+        public uint flags, time;
+        public nuint extra;
+    }
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputData
+    {
+        [FieldOffset(0)] public Keyboard keyboard;
+        [FieldOffset(0)] public MouseInfo mouse;
+        public static implicit operator InputData(Keyboard k) => new InputData { keyboard = k };
+    }
+    [DllImport("user32", SetLastError = true)]
+    static extern uint SendInput(uint count, Input[] inputs, int size);
+    static void PlayText(string text, string target)
+    {
+        foreach (var c in text)
+        {
+            if (!Front().Equals(target, StringComparison.OrdinalIgnoreCase)) throw new Exception("Text target lost focus");
+            Input[] pair = [new Input { type = 1, data = new Keyboard { scan = c, flags = 4 } }, new Input { type = 1, data = new Keyboard { scan = c, flags = 6 } }];
+            if (SendInput(2, pair, Marshal.SizeOf<Input>()) != 2) throw new Exception("Windows rejected text input");
+        }
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Console.InputEncoding = System.Text.Encoding.UTF8;
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        try
+        {
+            var op = args[0]; if (op == "record") { Record(int.Parse(args[1])); return 0; }
+            string value = args[1], target = args[2];
+            if (value == "--stdin")
+            {
+                value = JsonSerializer.Deserialize<string>(Console.ReadLine()!)!;
+                if (op == "Drag") Task.Run(() => { Console.ReadLine(); cancelled = true; });
+            }
+            if (op is "Drag" or "Scroll" || op == "Click" || op == "Keys" || op == "Text")
+            {
+                if (target.Length == 0 || !Front().Equals(target, StringComparison.OrdinalIgnoreCase)) throw new Exception("Expected foreground app: " + target);
+                if (op is "Click" or "Drag" or "Scroll") PlayPointer(op, value, target);
+                else if (op == "Keys") SendKeys.SendWait(value);
+                else PlayText(value, target);
+                return 0;
+            }
+            using var proc = Process.GetProcessesByName(value).FirstOrDefault(p => p.MainWindowHandle != 0);
+            var h = proc?.MainWindowHandle ?? 0;
+            if (op == "If open" || op == "If minimized") { Console.WriteLine(h != 0 && (op == "If open" || IsIconic(h)) ? "yes" : "no"); return 0; }
+            if (h == 0) throw new Exception("Window unavailable: " + value);
+            if (op == "Focus")
+            {
+                if (IsIconic(h)) ShowWindowAsync(h, 9);
+                SetForegroundWindow(h); Thread.Sleep(100);
+                if (GetForegroundWindow() != h) throw new Exception("Windows blocked focus");
+            }
+            else ShowWindowAsync(h, op switch { "Minimize" => 6, "Maximize" => 3, "Restore" => 9, _ => throw new Exception("Unknown action") });
+            return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
+}

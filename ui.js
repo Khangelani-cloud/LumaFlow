@@ -1,0 +1,797 @@
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  modal = $("dialog"),
+  call = host.call;
+const esc = (s) =>
+  String(s ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+const colors = [
+  "#47adff",
+  "#bc81ff",
+  "#66efc9",
+  "#ff7676",
+  "#ffce55",
+  "#9ae96a",
+  "#50dff5",
+  "#ff96cf",
+];
+const icons =
+  "sunrise monitor folder mic video moon table cloud camera calculator sticky-note lock music volume-1 volume-2 skip-forward folder-open keyboard play timer pencil palette".split(
+    " ",
+  );
+const I = (name, size = 17) =>
+  `<i data-lucide="${name}" width="${size}" height="${size}"></i>`;
+const id = () => crypto.randomUUID();
+const sample = (name, i, value) => ({
+  name,
+  icon: icons[i],
+  color: colors[i % 8],
+  id: id(),
+  steps: [{ type: "Launch", value }],
+});
+const deck = (name) => ({
+  name,
+  cols: 6,
+  rows: 3,
+  size: 112,
+  gap: 7,
+  labels: true,
+  items: [],
+});
+const db = JSON.parse(localStorage.luma || "null") || {
+  decks: ["Everyday", "Editing", "Meetings", "Utilities"].map(deck),
+  index: 0,
+  tab: true,
+  top: true,
+  opacity: 100,
+  advanced: false,
+  history: [],
+};
+let stopKey = "F12";
+let page = db.ready ? "Dashboard" : "Welcome",
+  advanced = db.advanced,
+  mini = false,
+  editing = false,
+  current,
+  selected = 0,
+  active,
+  rec,
+  paused,
+  timer,
+  tick,
+  drag,
+  zoom = 1;
+const D = () => db.decks[db.index],
+  all = () => db.decks.flatMap((d) => d.items);
+const save = () => (localStorage.luma = JSON.stringify(db));
+function seed() {
+  D().items.push(
+    sample("Open notes", 10, "notepad"),
+    sample("Calculator", 9, "calc"),
+    sample("Open folder", 2, "explorer"),
+    sample("Paint", 21, "mspaint"),
+    sample("Character Map", 17, "charmap"),
+    sample("Screenshot", 8, "SnippingTool"),
+    sample("Task Manager", 6, "taskmgr"),
+    sample("System info", 1, "msinfo32"),
+    sample("Control Panel", 7, "control"),
+    sample("Magnifier", 0, "magnify"),
+    sample("Keyboard", 17, "osk"),
+    sample("Remote Desktop", 4, "mstsc"),
+  );
+  db.decks[1].items.push(sample("Paint", 21, "mspaint"));
+  db.decks[3].items.push(sample("Calculator", 9, "calc"));
+}
+let handlers = [],
+  toastTimer;
+function act(f) {
+  return handlers.push(f) - 1;
+}
+const B = (label, f, c = "", title = "") =>
+  `<button title="${esc(title)}" data-a="${act(f)}" class="${c}">${label}</button>`;
+document.onclick = (e) => {
+  let b = e.target.closest("[data-a]");
+  if (b) handlers[b.dataset.a]?.(e);
+};
+const field = (label, html) => `<label><span>${label}</span>${html}</label>`;
+const input = (k, v = "", type = "text") =>
+  `<input id="${k}" type="${type}" value="${esc(v)}">`;
+const choice = (k, arr, v) =>
+  `<select id="${k}">${arr.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+function toast(s) {
+  let t = $("aside");
+  t.textContent = s;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 3600);
+}
+function popup(title, content, ok, label = "Save") {
+  modal.innerHTML = `<h2>${title}</h2><section>${content}</section><footer>${B("Cancel", () => modal.close())}${B(label, ok, "blue")}</footer>`;
+  modal.showModal();
+  lucide.createIcons();
+}
+function persist() {
+  save();
+  if (!rec)
+    call(
+      "keys",
+      all()
+        .filter((x) => x.key)
+        .map((x) => [x.id, x.key]),
+    ).then((a) => {
+      if (a.length) toast("Unavailable shortcut " + a.join(", "));
+    });
+}
+function done() {
+  modal.close();
+  persist();
+  render();
+}
+const logo =
+  '<b class="logo"><svg viewBox="0 0 32 32"><path fill="white" d="M3 2 Q5 7 17 10 Q27 13 30 27 L27 30 Q23 15 15 13 Q5 9 3 2 M3 2 Q2 10 11 16 Q17 21 18 30 H22 Q20 20 12 14 Q5 10 3 2"/></svg></b>';
+const brand = logo + "<strong>LumaFlow</strong>";
+const win = () =>
+  ["min", "max", "close"]
+    .map((k, i) =>
+      B(I(["minus", "square", "x"][i], 15), () => call(k), "plain"),
+    )
+    .join("");
+function nav(p) {
+  editing = false;
+  page = p;
+  render();
+}
+function welcome() {
+  return `<header>${brand}<em></em>${win()}</header><div class="welcome">${logo}<h1>Welcome to LumaFlow</h1><p>Record a task once. Run it with a click.</p>${B(
+    I("circle-dot") + "Record my first workflow",
+    () => {
+      startApp();
+      record();
+    },
+    "blue",
+  )}${B(I("layout-grid") + "Explore a sample deck", () => {
+    seed();
+    startApp();
+  })}${B(
+    I("folder-open") + "Create a workflow",
+    () => {
+      startApp();
+      studio();
+    },
+    "",
+  )}${B("Skip for now", startApp, "link")}</div>`;
+}
+function startApp() {
+  db.ready = true;
+  persist();
+  nav("Dashboard");
+}
+function render() {
+  if (modal.open) return;
+  handlers = [];
+  main.className = rec ? "record" : mini ? "mini" : "";
+  main.innerHTML = rec
+    ? overlay()
+    : mini
+      ? tabs() + tiles()
+      : page === "Welcome"
+        ? welcome()
+        : `<header>${brand}<span class="divider"></span>${["Dashboard", "Studio", "Activity"].map((p) => B(p, () => (p === "Studio" ? studio(current) : nav(p)), page === p ? "nav on" : "nav")).join("")}<em></em>${B(I("settings"), () => nav("Settings"), "plain", "Settings")}<span class="divider"></span>${win()}</header>${{ Dashboard: dashboard, Studio: editor, Activity: activity, Settings: settings }[page]()}<footer class="status"><b></b>${active ? "Running · " + esc(active.item.name) : "Ready"}<em></em>${B("Stop all　 " + stopKey, stop, "plain emergency")}</footer>`;
+  lucide.createIcons();
+  document
+    .querySelectorAll("[data-change]")
+    .forEach((x) => (x.onchange = () => handlers[x.dataset.change](x)));
+  document.querySelectorAll("[data-drag]").forEach((x) => {
+    x.ondragstart = () => (drag = +x.dataset.drag);
+    x.ondragover = (e) => e.preventDefault();
+    x.ondrop = (e) => {
+      e.preventDefault();
+      let arr = page === "Studio" ? current.steps : D().items;
+      let dest = +x.dataset.drag;
+      arr.splice(dest, 0, arr.splice(drag, 1)[0]);
+      selected = dest;
+      save();
+      render();
+    };
+  });
+}
+const deckIcon = (i) =>
+  I(["house", "film", "video", "layout-grid"][i] || "layers");
+function pick(i) {
+  current = null;
+  db.index = i;
+  save();
+  editing = false;
+  if (mini) sizeMini();
+  render();
+}
+function decks() {
+  return db.decks
+    .map((d, i) =>
+      B(
+        deckIcon(i) + esc(d.name),
+        () => pick(i),
+        db.index === i ? "sel" : "plain",
+      ),
+    )
+    .join("");
+}
+function tabs() {
+  return db.tab ? `<div class="tabs">${decks()}</div>` : "";
+}
+function sizeMini() {
+  let d = D();
+  call(
+    "size",
+    "mini",
+    d.cols * (d.size + d.gap) + 12,
+    d.rows * (d.size + d.gap) + 12 + (db.tab ? 36 : 0),
+    db.top,
+    db.opacity / 100,
+  );
+}
+function toggleMini() {
+  mini = !mini;
+  if (mini) sizeMini();
+  else call("size", "full");
+  render();
+}
+document.oncontextmenu = (e) => {
+  if (mini) {
+    toggleMini();
+    return;
+  }
+  let x = e.target.closest("[data-tile]");
+  if (x && !modal.open) buttonEdit(D().items[x.dataset.tile]);
+};
+function tile(t) {
+  return `<span style="color:${t.color}">${I(t.icon, mini ? 30 : 48)}</span>${D().labels ? esc(t.name) : ""}`;
+}
+function tiles() {
+  let d = D();
+  return `<div class="grid" style="--n:${d.cols};gap:${d.gap}px;--sz:${mini || editing ? d.size + "px" : "min(100%, calc((100vh - 170px) / " + d.rows + " - " + d.gap + "px))"}">${d.items.map((t, i) => `<button class="tile" data-tile="${i}" title="${esc(t.name)}" ${editing ? "draggable=true data-drag=" + i : ""} data-a="${act(() => (editing ? buttonEdit(t) : run(t)))}">${tile(t)}</button>`).join("")}${mini ? "" : B(I("plus", 34) + "Add", () => buttonEdit(), "tile add")}</div>`;
+}
+function dashboard() {
+  return `<article><nav><h3>Decks</h3>${decks()}<hr>${B(
+    I("plus") + "New deck",
+    () =>
+      popup("New deck", input("dn", "My deck"), () => {
+        db.decks.push(deck($("#dn").value.trim() || "My deck"));
+        db.index = db.decks.length - 1;
+        editing = true;
+        done();
+      }),
+    "plain",
+  )}</nav><section><div class="bar"><h2>${editing ? "Edit deck" : esc(D().name)}</h2><em></em>${editing ? "" : B(D().cols + " × " + D().rows + I("chevron-down"), editDeck) + B(I("pencil") + "Edit deck", editDeck) + B(I("layout-grid") + "Mini deck", toggleMini) + B(I("circle-dot") + "Record workflow", () => record(), "blue")}</div>${tiles()}</section>${editing ? inspector() : ""}</article>`;
+}
+function editDeck() {
+  editing = true;
+  render();
+}
+function inspector() {
+  let d = D();
+  return `<nav class="wide">${field("Deck name", input("dn", d.name))}${[
+    "cols",
+    "rows",
+    "size",
+    "gap",
+  ]
+    .map((k, i) =>
+      field(
+        ["Columns", "Rows", "Button size", "Spacing"][i],
+        `<input type="${i < 2 ? "number" : "range"}" value="${d[k]}" min="${[1, 1, 70, 0][i]}" max="${[12, 12, 200, 24][i]}" data-change="${act(
+          (x) => {
+            d[k] = Math.min(+x.max, Math.max(+x.min, Math.round(+x.value)));
+            d.name = $("#dn").value || d.name;
+            save();
+            render();
+          },
+        )}">`,
+      ),
+    )
+    .join(
+      "",
+    )}${toggle("Show labels", d, "labels")}<hr><h3>Mini Deck</h3>${toggle("Show deck tabs", db, "tab")}${B(
+    "Done",
+    () => {
+      d.name = $("#dn").value || d.name;
+      editing = false;
+      done();
+    },
+    "blue",
+  )}</nav>`;
+}
+function buttonEdit(t) {
+  let orig = t;
+  t = t || {
+    id: id(),
+    name: "New workflow",
+    steps: [],
+    color: colors[0],
+    icon: "play",
+  };
+  popup(
+    "Button editor",
+    `<div class="row"><button class="tile preview">${tile(t)}</button><section>${field("Label", input("bn", t.name))}${field("Shortcut", input("hk", t.key))}${field("Icon", choice("ic", icons, t.icon))}<div class="row">${colors
+      .map((c) =>
+        B(
+          "",
+          (e) => {
+            $("#color").value = c;
+            preview();
+          },
+          "swatch",
+        ).replace("<button", '<button style="background:' + c + '"'),
+      )
+      .join(
+        "",
+      )}</div><input type="hidden" id="color" value="${t.color}"></section></div>${
+      orig
+        ? B("Edit workflow", () => {
+            modal.close();
+            studio(t);
+          }) +
+          B("Remove button", () => {
+            if (confirm("Remove button and its workflow?")) {
+              D().items.splice(D().items.indexOf(t), 1);
+              current = null;
+              done();
+            }
+          })
+        : ""
+    }`,
+    () => {
+      let key = $("#hk").value.replaceAll(" ", "");
+      if (
+        key &&
+        !/^(Ctrl|Alt|Shift)\+((Ctrl|Alt|Shift)\+)*[A-Z0-9]$/i.test(key)
+      )
+        return alert("Use a shortcut like Ctrl+Alt+D");
+      Object.assign(t, values(), { key });
+      if (!orig) D().items.push(t);
+      done();
+      if (!orig) studio(t);
+    },
+  );
+  function values() {
+    return {
+      name: $("#bn").value.trim() || t.name,
+      icon: $("#ic").value,
+      color: $("#color").value,
+    };
+  }
+  function preview() {
+    $(".preview").innerHTML = tile(values());
+    lucide.createIcons();
+  }
+  $("#bn").oninput = $("#ic").onchange = preview;
+}
+const types = [
+  "Launch",
+  "Focus",
+  "Minimize",
+  "Maximize",
+  "Restore",
+  "Click",
+  "Keys",
+  "Text",
+  "Wait",
+  "If open",
+  "If minimized",
+  "Scroll",
+  "Drag",
+];
+const icon = (t) =>
+  I(
+    [
+      "app-window",
+      "scan",
+      "minus",
+      "square",
+      "copy",
+      "mouse-pointer",
+      "keyboard",
+      "type",
+      "clock",
+      "git-branch",
+      "git-branch",
+      "mouse",
+      "move",
+    ][types.indexOf(t)] || "play",
+  );
+const cond = (s) => s.type.startsWith("If");
+const inputStep = (t) =>
+  ["Click", "Keys", "Text", "Scroll", "Drag"].includes(t);
+function studio(t) {
+  current = t || D().items[0];
+  selected = 0;
+  if (!current) {
+    nav("Dashboard");
+    return buttonEdit();
+  }
+  nav("Studio");
+}
+function editor() {
+  const steps = current.steps;
+  const nodes = steps
+    .map(
+      (s, i) =>
+        `<div class="node ${selected === i ? "chosen" : ""}" draggable="true" data-drag="${i}">${B(
+          icon(s.type) +
+            esc(s.type) +
+            "　" +
+            esc(s.type === "Drag" ? s.value.slice(0, 33) + "…" : s.value),
+          () => {
+            selected = i;
+            step(s);
+          },
+          "plain",
+        )}<em></em>${B(
+          I("trash-2"),
+          () => {
+            steps.splice(i, 1);
+            selected = 0;
+            save();
+            render();
+          },
+          "plain",
+        )} </div>${cond(s) ? `<div class="branches"><span>Yes · ${esc(s.yes?.type)} ${esc(s.yes?.value)}</span><span>No · ${esc(s.no?.type)} ${esc(s.no?.value)}</span></div>` : ""}`,
+    )
+    .join("");
+  return `<div class="bar">${B(I("arrow-left"), () => nav("Dashboard"), "plain")}<h3>${esc(current.name)}</h3>${B(I("pencil"), () => buttonEdit(current), "plain")}<em></em>${[
+    "Simple",
+    "Advanced",
+  ]
+    .map((n, i) =>
+      B(
+        n,
+        () => {
+          advanced = !!i;
+          render();
+        },
+        advanced === !!i ? "blue" : "",
+      ),
+    )
+    .join(
+      "",
+    )}　${foreground(steps) ? "Foreground" : "Background capable"}　${B(I("play") + "Run", () => run(current), "blue")}</div><article>${advanced ? "<nav><h3>Actions</h3>" + types.map((t) => B(icon(t) + t, () => step(null, t))).join("") + "</nav>" : ""}<section class="${advanced ? "dots" : ""}"><div class="flow" style="zoom:${advanced ? zoom : 1}"><h3>${advanced ? "▷ Start" : "Workflow steps"}</h3>${nodes}<div class="row">${B(I("circle-dot") + "Record more steps", () => record(current))}${B("+ Add step", () => step())}</div></div></section>${
+    advanced
+      ? '<nav class="wide"><h3>Properties</h3>' +
+        esc(steps[selected]?.type) +
+        "<p>" +
+        esc(steps[selected]?.value) +
+        "</p>" +
+        (steps[selected] ? B("Edit step", () => step(steps[selected])) : "") +
+        "<hr>Zoom" +
+        B("−", () => {
+          zoom = Math.max(0.5, zoom - 0.1);
+          render();
+        }) +
+        B("+", () => {
+          zoom = Math.min(2, zoom + 0.1);
+          render();
+        }) +
+        "</nav>"
+      : ""
+  }</article>`;
+}
+function step(s, type = "Wait") {
+  let v = s || { type, value: type === "Wait" ? "500" : "" };
+  popup(
+    "Workflow step",
+    field("Action", choice("kind", types, v.type)) +
+      field("Value", input("val", v.value)) +
+      '<p id="hint"></p>' +
+      B(
+        "Browse…",
+        async () => {
+          $("#val").value = (await call("pick")) || $("#val").value;
+        },
+        "browse",
+      ) +
+      '<div id="extra"></div>',
+    () => {
+      let type = $("#kind").value,
+        value = $("#val").value;
+      if (
+        !value ||
+        (type === "Wait" && !(Number(value) >= 0 && Number(value) <= 600000))
+      )
+        return alert("Enter a valid value");
+      let item = { type, value };
+      if (inputStep(type)) {
+        item.app = $("#target").value;
+        if (!item.app) return alert("Enter target process");
+      }
+      if (cond(item))
+        for (let k of ["yes", "no"])
+          if ($("#" + k).value !== "Continue")
+            item[k] = { type: $("#" + k).value, value: $("#" + k + "v").value };
+      if (s) current.steps[current.steps.indexOf(s)] = item;
+      else current.steps.push(item);
+      done();
+    },
+  );
+  function hints() {
+    let t = $("#kind").value;
+    $(".browse").hidden = t !== "Launch";
+    $("#hint").textContent =
+      {
+        Launch: "Choose an .exe or type notepad, calc, explorer or mspaint",
+        Scroll: "x,y,wheel delta,direction — 500,300,-120,vertical",
+        Drag: "Button and timed points — left:[[500,300,0],[600,300,400]]",
+        Click: "Screen pixels, e.g. 500,300,left",
+        Keys: "Windows SendKeys syntax, e.g. ^s or {ENTER}",
+        Text: "Literal text. Stored locally in plain text.",
+        Wait: "Milliseconds (0–600000)",
+      }[t] || "Process name without .exe, e.g. notepad";
+    $("#extra").innerHTML = inputStep(t)
+      ? field("Target process", input("target", v.app))
+      : cond({ type: t })
+        ? ["yes", "no"]
+            .map((k) =>
+              field(
+                k === "yes" ? "Then" : "Otherwise",
+                choice(
+                  k,
+                  ["Continue", ...types.slice(0, 5), "Wait"],
+                  v[k]?.type,
+                ) + input(k + "v", v[k]?.value),
+              ),
+            )
+            .join("")
+        : "";
+  }
+  $("#kind").onchange = hints;
+  hints();
+}
+function foreground(steps) {
+  return steps.some(
+    (s) =>
+      inputStep(s.type) ||
+      ["Focus", "Launch", "Restore", "Maximize"].includes(s.type) ||
+      foreground([s.yes, s.no].filter(Boolean)),
+  );
+}
+async function run(item) {
+  if (active || rec || modal.open)
+    return toast("Finish the current task first");
+  if (!item.steps.length) return studio(item);
+  let job = (active = {
+    item,
+    index: 0,
+    start: Date.now(),
+    steps: structuredClone(item.steps),
+  });
+  call("busy", true);
+  render();
+  let result = "Completed";
+  async function wait(n) {
+    while (n > 0 || job.paused) {
+      if (job.stop) throw Error("Stopped");
+      let t = Math.min(60, n || 60);
+      await new Promise((r) => setTimeout(r, t));
+      if (!job.paused) n -= t;
+    }
+  }
+  async function execute(s) {
+    if (!s) return;
+    await wait(0);
+    if (job.stop) throw Error("Stopped");
+    if (s.type === "Wait") return wait(Number(s.value));
+    let r = await call("action", s);
+    if (cond(s)) await execute(r === "yes" ? s.yes : s.no);
+  }
+  try {
+    if (foreground(job.steps)) {
+      if (!stopKey) throw Error("No emergency shortcut available");
+      toast("Foreground run in 2 seconds · " + stopKey + " stops");
+      await wait(2000);
+    }
+    for (let s of job.steps) {
+      if (page === "Activity") render();
+      await execute(s);
+      job.index++;
+    }
+    if (job.stop) result = "Stopped";
+  } catch (e) {
+    result = job.stop ? "Stopped" : e.message;
+  }
+  db.history.unshift({
+    name: item.name,
+    time: new Date(job.start).toLocaleString(),
+    result,
+    id: item.id,
+    duration: Math.ceil((Date.now() - job.start) / 1000),
+  });
+  db.history.length = Math.min(100, db.history.length);
+  active = null;
+  call("busy", false);
+  save();
+  render();
+  toast(item.name + " · " + result);
+}
+function stop() {
+  if (rec) finish();
+  if (active) {
+    active.stop = true;
+    call("cancel");
+  }
+}
+function activity() {
+  return `<section><h2>Activity</h2><div class="panel"><h3>Running (${active ? 1 : 0})</h3>${
+    active
+      ? `<div class="row">${esc(active.item.name)} <progress max="${active.steps.length}" value="${active.index}"></progress> ${active.index} / ${active.steps.length}<em></em>${B(
+          active.paused ? "Resume" : "Pause",
+          () => {
+            active.paused = !active.paused;
+            render();
+          },
+        )}${B("Stop", stop)}</div>`
+      : "No active workflows"
+  }</div><div class="panel"><h3>Run history</h3>${db.history
+    .map(
+      (h) =>
+        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span>${esc(h.result)}</span>${B(
+          "Open",
+          () => {
+            let t = all().find((t) => t.id === h.id);
+            if (t) studio(t);
+            else toast("Workflow removed");
+          },
+        )}</div>`,
+    )
+    .join("")}</div></section>`;
+}
+function toggle(name, obj, k) {
+  return field(
+    name,
+    `<input type="checkbox" ${obj[k] ? "checked" : ""} data-change="${act(
+      (x) => {
+        obj[k] = x.checked;
+        save();
+      },
+    )}">`,
+  );
+}
+function settings() {
+  return `<section><h2>Settings</h2><div class="panel"><h3>Editor</h3>${toggle("Open in Advanced mode by default", db, "advanced")}<h3>Mini Deck</h3>${toggle("Always on top", db, "top")}${toggle("Show deck tabs", db, "tab")}${field(
+    "Opacity",
+    `<input type="range" min="40" value="${db.opacity}" data-change="${act(
+      (x) => {
+        db.opacity = +x.value;
+        save();
+      },
+    )}">`,
+  )}<h3>Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
+    "Clear run history",
+    () => {
+      db.history = [];
+      done();
+    },
+  )}</div></section>`;
+}
+function overlay() {
+  return `<div class="row">${brand} <b style="color:#ff525d">${paused ? "Paused" : "● Recording"}</b> <span id="count"></span><em></em>${B(paused ? "Resume" : "Pause", pause, "blue")}${B("■ Stop", stop, "red")}</div><div class="row">Mouse & shortcuts · Type below for the last clicked app<em></em>F8 Pause　 F9 Stop</div><div class="row"><input id="literal" maxlength="2000" placeholder="Text to send and record · never enter passwords">${B("Send text", sendText, "blue")}</div>`;
+}
+async function sendText() {
+  const session = rec;
+  const value = $("#literal").value;
+  if (!session || paused || !value) return;
+  if (!session.app) return alert("Click a target text field first.");
+  const action = { type: "Text", value, app: session.app };
+  await pause();
+  try {
+    await call("action", { type: "Focus", value: action.app });
+    if (rec !== session) return;
+    await call("action", action);
+    session.steps.push(action);
+  } catch (e) {
+    alert("Text was not recorded. " + e.message);
+  } finally {
+    if (rec === session && paused) await pause();
+  }
+}
+async function record(target) {
+  if (active || rec) return;
+  if (
+    !confirm(
+      "Record clicks, drags, scrolling, navigation and common shortcuts across apps? Use Send text in the overlay for literal text. Avoid private windows. F8 pauses, F9 ends. Normal typing is omitted.",
+    )
+  )
+    return;
+  rec = { target, steps: [], start: Date.now() };
+  paused = false;
+  await call("size", "record", 750, 126);
+  render();
+  timer = setInterval(() => {
+    if ($("#count") && rec)
+      $("#count").textContent =
+        Math.floor((Date.now() - rec.start) / 1000) +
+        "s · " +
+        rec.steps.length +
+        " steps";
+  }, 150);
+  if (!(await call("record"))) {
+    finish();
+    alert("Recording shortcuts unavailable");
+  }
+}
+async function pause() {
+  if (!rec) return;
+  paused = !paused;
+  rec.last = null;
+  await call(paused ? "pause" : "record");
+  render();
+}
+async function finish() {
+  if (!rec) return;
+  let data = rec;
+  rec = null;
+  clearInterval(timer);
+  await call("end");
+  await call("size", "full");
+  if (!data.steps.length) {
+    render();
+    return;
+  }
+  let t = data.target || sample("Recording " + (D().items.length + 1), 8, "");
+  if (!data.target) {
+    t.steps = [];
+    D().items.push(t);
+  }
+  t.steps.push(...data.steps);
+  save();
+  studio(t);
+}
+function handleEvent(event, x) {
+  if (event === "shortcut") {
+    stopKey = x;
+    let b = $(".emergency");
+    if (b) b.textContent = "Stop all　 " + x;
+  }
+  if (event === "run" && !rec && page !== "Welcome" && !editing) {
+    let t = all().find((t) => t.id === x);
+    if (t) run(t);
+  }
+  if (event === "stop") stop();
+  if (event === "pause") pause();
+  if (event === "capture" && rec && !paused) {
+    let now = Date.now();
+    let gap = now - rec.last - (x.duration || 0);
+    if (rec.last && gap > 150)
+      rec.steps.push({ type: "Wait", value: String(gap) });
+    let last = rec.steps.at(-1);
+    if (
+      x.type === "Scroll" &&
+      last?.type === "Scroll" &&
+      last.app === x.app &&
+      gap <= 100
+    ) {
+      const a = last.value.split(","),
+        b = x.value.split(",");
+      if (
+        a[0] === b[0] &&
+        a[1] === b[1] &&
+        a[3] === b[3] &&
+        Number(a[2]) * Number(b[2]) > 0
+      ) {
+        a[2] = Number(a[2]) + Number(b[2]);
+        last.value = a.join(",");
+        rec.last = now;
+        return;
+      }
+    }
+    rec.last = now;
+    if (rec.app !== x.app) {
+      rec.steps.push({ type: "Focus", value: x.app });
+      rec.app = x.app;
+    }
+    rec.steps.push(x);
+  }
+}
+host.on(handleEvent);
+if (db.ready) persist();
+render();
