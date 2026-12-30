@@ -1,3 +1,5 @@
+const { BrowserRun } = require("./browser");
+let web;
 const {
   app,
   BrowserWindow,
@@ -132,11 +134,32 @@ ipcMain.handle("control", async (e, op, ...a) => {
       });
       return true;
     }
+    case "web":
+      if (!busy || !web) throw Error("No browser workflow is running");
+      try {
+        return await web.step(a[0]);
+      } catch (error) {
+        // Avoid saving Playwright call logs (including form values) in history.
+        const msg =
+          error.name === "TimeoutError"
+            ? "Timed out waiting for page or element."
+            : error.message.includes("strict mode violation")
+              ? "More than one match. Choose a more specific target."
+              : error.message.split("\n")[0].slice(0, 200);
+        throw Error(msg);
+      }
     case "cancel":
+      void web?.close();
       dragging?.stdin.end("stop\n");
       break;
     case "busy":
       busy = a[0];
+      if (busy) web = new BrowserRun();
+      else {
+        const old = web;
+        web = null;
+        await old?.close();
+      }
       break;
     case "keys": {
       g.unregisterAll();
@@ -279,6 +302,7 @@ app.whenReady().then(async () => {
     }
   });
   w.webContents.on("render-process-gone", () => {
+    void web?.close();
     end();
     app.exit(1);
   });
@@ -290,6 +314,12 @@ app.whenReady().then(async () => {
           fs.readFileSync("check.js", "utf8"),
         ),
       );
+      if (process.argv.includes("--live-web"))
+        console.log(
+          await w.webContents.executeJavaScript(
+            fs.readFileSync("web-check.js", "utf8"),
+          ),
+        );
       app.exit(0);
     } catch (err) {
       console.error(err);
@@ -298,6 +328,7 @@ app.whenReady().then(async () => {
 });
 app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => {
+  void web?.close();
   end();
   g.unregisterAll();
 });

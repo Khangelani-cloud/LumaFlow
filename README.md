@@ -16,6 +16,19 @@ New clicks, wheel events and drags try to identify the Windows control at the po
 
 Playback searches the foreground window and requires a unique visible match. Missing, ambiguous, covered or disabled targets stop playback. Editing a step preserves its selector. Uncheck UI Automation to deliberately use fixed coordinates instead. A drag scales relative to its starting control, not an independent drop target. Keyboard actions still use foreground focus. Controls that redraw or change identity may require re-recording.
 
+## Browser workflows
+
+Requires installed Microsoft Edge. Install dependencies with `npm ci` when upgrading. In Dashboard choose **Add → Start with → Browser · Wikipedia search** and save. Edit the Web fill step to change the search term. Run it, then open **Activity → Results**. To build your own sequence, start a blank workflow and add **Web open** first. Browser steps always use a separate headless Edge session, even in a mixed foreground workflow.
+
+- **Web open** navigates the shared page to an HTTP or HTTPS URL. Each workflow run starts signed out. Subsequent steps share session state until the run ends or is stopped.
+- **Web click**, **Web fill**, **Web press** and **Web select** interact with a single matching element. Supply the field text, a key such as Enter, or a dropdown option's visible label.
+- **Web wait** waits up to 10 seconds for visibility. **If web visible** checks immediately. **Web scroll** brings the target into view.
+- **Web read** records visible text in Activity, up to 1,000 characters per result and 10 results per run. Results and workflow values are local plaintext. Do not enter credentials or sensitive information. Clear run history in Settings.
+- Targets accept CSS such as `#searchInput`, or exact matches such as `text:Next`, `label:Name` and `placeholder:Search`. Multiple matches can cause errors.
+- Add browser steps in Studio. Desktop recording does not translate clicks into web selectors. No existing browser tabs, stored passwords or cookies are imported. Popups and dialogs are dismissed. Use same-tab sites. Login challenges, downloads, new tabs and iframe contents are unsupported. Actions on a live website can have lasting effects even if the browser is stopped.
+
+Run `npm run test:web` for live checks on Wikipedia, Python.org, Selenium's demo form and Playwright's TodoMVC. After building, **web-focus.ps1** runs these checks with a separate foreground test window on an idle Windows desktop. Both require a network connection. Site changes may affect results.
+
 ## Background playback
 
 In Studio, pick **Background** next to Run. This setting is saved per workflow and also applies to deck buttons and hotkeys. Existing workflows start in Foreground mode. Recording itself remains interactive.

@@ -340,7 +340,14 @@ function buttonEdit(t) {
               done();
             }
           })
-        : ""
+        : field(
+            "Start with",
+            choice(
+              "template",
+              ["Blank workflow", "Browser · Wikipedia search"],
+              "Blank workflow",
+            ),
+          )
     }`,
     () => {
       let key = $("#hk").value.replaceAll(" ", "");
@@ -350,6 +357,17 @@ function buttonEdit(t) {
       )
         return alert("Use a shortcut like Ctrl+Alt+D");
       Object.assign(t, values(), { key });
+      if (!orig && $("#template").selectedIndex === 1) {
+        t.background = true;
+        if (t.name === "New workflow") t.name = "Wikipedia search";
+        t.steps = [
+          { type: "Web open", value: "https://www.wikipedia.org/" },
+          { type: "Web fill", value: "#searchInput", argument: "Automation" },
+          { type: "Web press", value: "#searchInput", argument: "Enter" },
+          { type: "Web wait", value: "#firstHeading" },
+          { type: "Web read", value: "#firstHeading" },
+        ];
+      }
       if (!orig) D().items.push(t);
       done();
       if (!orig) studio(t);
@@ -368,6 +386,42 @@ function buttonEdit(t) {
   }
   $("#bn").oninput = $("#ic").onchange = preview;
 }
+const webActions = {
+  "Web open": [
+    "Website URL",
+    "Open an HTTP or HTTPS address in a fresh background Edge session.",
+  ],
+  "Web click": ["Page target", "Click a link or button."],
+  "Web fill": [
+    "Page target",
+    "Replace a field’s text. Values are saved locally. Never enter secrets.",
+    "Text",
+  ],
+  "Web press": [
+    "Page target",
+    "Send a key to this element, e.g. Enter or Tab.",
+    "Key",
+  ],
+  "Web select": [
+    "Page target",
+    "Choose a dropdown option by its visible label.",
+    "Option label",
+  ],
+  "Web wait": [
+    "Page target",
+    "Wait up to 10 seconds for this element to appear.",
+  ],
+  "Web scroll": ["Page target", "Scroll this element into view."],
+  "Web read": [
+    "Page target",
+    "Save up to 1,000 visible characters in Activity. Avoid private data.",
+  ],
+  "If web visible": [
+    "Page target",
+    "Check visibility now. Use Web wait first for slow pages.",
+  ],
+};
+const isWeb = (t) => Object.hasOwn(webActions, t);
 const types = [
   "Launch",
   "Focus",
@@ -382,25 +436,28 @@ const types = [
   "If minimized",
   "Scroll",
   "Drag",
+  ...Object.keys(webActions),
 ];
 const icon = (t) =>
-  I(
-    [
-      "app-window",
-      "scan",
-      "minus",
-      "square",
-      "copy",
-      "mouse-pointer",
-      "keyboard",
-      "type",
-      "clock",
-      "git-branch",
-      "git-branch",
-      "mouse",
-      "move",
-    ][types.indexOf(t)] || "play",
-  );
+  isWeb(t)
+    ? I("globe")
+    : I(
+        [
+          "app-window",
+          "scan",
+          "minus",
+          "square",
+          "copy",
+          "mouse-pointer",
+          "keyboard",
+          "type",
+          "clock",
+          "git-branch",
+          "git-branch",
+          "mouse",
+          "move",
+        ][types.indexOf(t)] || "play",
+      );
 const cond = (s) => s.type.startsWith("If");
 const inputStep = (t) =>
   ["Click", "Keys", "Text", "Scroll", "Drag"].includes(t);
@@ -513,6 +570,28 @@ function step(s, type = "Wait") {
       )
         return alert("Enter a valid value");
       let item = { type, value };
+      if (isWeb(type)) {
+        if (type === "Web open") {
+          try {
+            const url = new URL(value);
+            if (
+              !["http:", "https:"].includes(url.protocol) ||
+              url.username ||
+              url.password
+            )
+              throw Error();
+          } catch {
+            return alert(
+              "Enter a website URL starting with http:// or https:// without credentials.",
+            );
+          }
+        }
+        if (webActions[type][2]) {
+          item.argument = $("#argument").value;
+          if (!item.argument && type !== "Web fill")
+            return alert("Enter " + webActions[type][2]);
+        }
+      }
       if (inputStep(type)) {
         item.app = $("#target").value;
         if (!item.app) return alert("Enter target process");
@@ -526,6 +605,8 @@ function step(s, type = "Wait") {
         for (let k of ["yes", "no"])
           if ($("#" + k).value !== "Continue")
             item[k] = { type: $("#" + k).value, value: $("#" + k + "v").value };
+      if (!current.steps.length && type === "Web open")
+        current.background = true;
       if (s) current.steps[current.steps.indexOf(s)] = item;
       else current.steps.push(item);
       done();
@@ -534,7 +615,10 @@ function step(s, type = "Wait") {
   function hints() {
     let t = $("#kind").value;
     $(".browse").hidden = t !== "Launch";
+    $("#val").parentElement.querySelector("span").textContent =
+      webActions[t]?.[0] || "Value";
     $("#hint").textContent =
+      webActions[t]?.[1] ||
       {
         Launch: "Choose an .exe or type notepad, calc, explorer or mspaint",
         Scroll: "x,y,wheel delta,direction — 500,300,-120,vertical",
@@ -543,30 +627,48 @@ function step(s, type = "Wait") {
         Keys: "Windows SendKeys syntax, e.g. ^s or {ENTER}",
         Text: "Literal text. Stored locally in plain text.",
         Wait: "Milliseconds (0–600000)",
-      }[t] || "Process name without .exe, e.g. notepad";
-    $("#extra").innerHTML = inputStep(t)
-      ? field("Target process", input("target", v.app)) +
-        (v.selector && v.type === t
-          ? field(
-              esc(targetDescription(v)),
-              '<input id="useElement" type="checkbox" checked>',
-            ) +
-            "<p>Uses the recorded position within this control. Uncheck to use the screen coordinates above instead.</p>"
-          : "")
-      : cond({ type: t })
-        ? ["yes", "no"]
-            .map((k) =>
-              field(
-                k === "yes" ? "Then" : "Otherwise",
-                choice(
-                  k,
-                  ["Continue", ...types.slice(0, 5), "Wait"],
-                  v[k]?.type,
-                ) + input(k + "v", v[k]?.value),
-              ),
-            )
-            .join("")
+      }[t] ||
+      "Process name without .exe, e.g. notepad";
+    const webHelp =
+      isWeb(t) && t !== "Web open"
+        ? "<p>Use CSS (e.g. #search), text:Next, label:Name or placeholder:Search. Choose one match.</p>"
         : "";
+    $("#extra").innerHTML =
+      webHelp +
+      (inputStep(t)
+        ? field("Target process", input("target", v.app)) +
+          (v.selector && v.type === t
+            ? field(
+                esc(targetDescription(v)),
+                '<input id="useElement" type="checkbox" checked>',
+              ) +
+              "<p>Uses the recorded position within this control. Uncheck to use the screen coordinates above instead.</p>"
+            : "")
+        : cond({ type: t })
+          ? ["yes", "no"]
+              .map((k) =>
+                field(
+                  k === "yes" ? "Then" : "Otherwise",
+                  choice(
+                    k,
+                    [
+                      "Continue",
+                      ...types.slice(0, 5),
+                      "Wait",
+                      "Web open",
+                      "Web click",
+                      "Web wait",
+                      "Web read",
+                      "Web scroll",
+                    ],
+                    v[k]?.type,
+                  ) + input(k + "v", v[k]?.value),
+                ),
+              )
+              .join("")
+          : webActions[t]?.[2]
+            ? field(webActions[t][2], input("argument", v.argument))
+            : "");
   }
   $("#kind").onchange = hints;
   hints();
@@ -594,6 +696,10 @@ function backgroundPlan(source) {
       throw Error("Step " + n + " · " + reason);
     }
     if (step.type === "Wait") return;
+    if (isWeb(step.type) && !cond(step)) {
+      fieldTarget = null;
+      return;
+    }
     if (cond(step)) {
       fieldTarget = null;
       validate(step.yes, n);
@@ -637,6 +743,8 @@ function backgroundPlan(source) {
 function backgroundHint(steps) {
   try {
     backgroundPlan(steps);
+    if (steps.some((s) => isWeb(s.type)))
+      return "Browser steps use a private headless Edge session. Start with Web open. Web read saves results to Activity.";
     return "Keep target apps open behind your work. Focus steps are skipped. Text appends to the end of the last recorded Windows edit field.";
   } catch (e) {
     return "Cannot run in background · " + e.message;
@@ -659,6 +767,7 @@ async function run(item) {
     background: !!item.background,
     index: 0,
     start: Date.now(),
+    output: [],
     steps: structuredClone(item.steps),
   });
   call("busy", true);
@@ -678,7 +787,10 @@ async function run(item) {
     if (job.stop) throw Error("Stopped");
     if (s.type === "Wait") return wait(Number(s.value));
     if (job.background && s.skip) return;
-    let r = await call(job.background ? "background" : "action", s);
+    let r = isWeb(s.type)
+      ? await call("web", s)
+      : await call(job.background ? "background" : "action", s);
+    if (s.type === "Web read" && job.output.length < 10) job.output.push(r);
     if (cond(s)) await execute(r === "yes" ? s.yes : s.no);
   }
   try {
@@ -695,9 +807,13 @@ async function run(item) {
     }
     if (job.stop) result = "Stopped";
   } catch (e) {
-    result = job.stop ? "Stopped" : e.message;
+    result = job.stop
+      ? "Stopped"
+      : "Step " + (job.index + 1) + " · " + e.message;
   }
+  await call("busy", false);
   db.history.unshift({
+    output: job.output,
     name: item.name,
     time: new Date(job.start).toLocaleString(),
     result,
@@ -706,7 +822,7 @@ async function run(item) {
   });
   db.history.length = Math.min(100, db.history.length);
   active = null;
-  call("busy", false);
+
   save();
   render();
   toast(item.name + " · " + result);
@@ -732,7 +848,7 @@ function activity() {
   }</div><div class="panel"><h3>Run history</h3>${db.history
     .map(
       (h) =>
-        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span>${esc(h.result)}</span>${B(
+        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span>${esc(h.result)}</span>${h.output?.length ? B("Results", () => popup("Browser results", h.output.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${B(
           "Open",
           () => {
             let t = all().find((t) => t.id === h.id);

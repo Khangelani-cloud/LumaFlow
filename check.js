@@ -133,6 +133,22 @@
     db.history[0].result.includes("requires Foreground"),
     "unsupported branch preflight",
   );
+  nav("Dashboard");
+  buttonEdit();
+  $("#template").selectedIndex = 1;
+  click("Save");
+  check(current.background && current.steps.length === 5, "browser template");
+  step(current.steps[1]);
+  check($("#argument").value === "Automation", "web field");
+  $("#argument").value = "Robotics";
+  click("Save");
+  check(current.steps[1].argument === "Robotics", "web edit");
+  await run({
+    name: "No page",
+    background: true,
+    steps: [{ type: "Web click", value: "#example" }],
+  });
+  check(db.history[0].result.includes("Web open"), "missing web page");
   console.log("Stop key:", stopKey);
   return "Passed: simulated recording, persistence, onboarding, deck, button, studio, native state, foreground guard, playback, activity, settings, mini";
 })();
