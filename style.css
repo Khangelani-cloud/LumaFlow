@@ -425,3 +425,9 @@ aside {
 .record .row {
   font-size: 14px;
 }
+.mode-note {
+  padding: 8px 20px;
+  background: #102c42;
+  color: #bde4ff;
+  font-size: 13px;
+}

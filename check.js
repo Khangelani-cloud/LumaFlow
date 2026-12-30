@@ -97,6 +97,42 @@
     current.steps[1].selector.Id === "15",
     "selector preserved after step edit",
   );
+  const mode = $("#playbackMode");
+  mode.value = "Background";
+  mode.onchange();
+  check(current.background && $(".mode-note"), "stored background selection");
+  await run(current);
+  check(
+    db.history[0].result.includes("Re-record"),
+    "coordinates blocked before playback",
+  );
+  const fieldClick = current.steps[1];
+  const plan = backgroundPlan([
+    { type: "Focus", value: "notepad" },
+    fieldClick,
+    { type: "Wait", value: "5" },
+    { type: "Text", value: "Hello", app: fieldClick.app },
+  ]);
+  check(
+    plan[0].skip &&
+      plan[1].skip &&
+      plan[3].selector.Id === "15" &&
+      !fieldClick.skip,
+    "text field routing",
+  );
+  await run({ background: true, name: "Condition", steps: [a] });
+  check(db.history[0].result === "Completed", "background conditions");
+  await run({
+    background: true,
+    name: "Blocked",
+    steps: [
+      { type: "If open", value: "notepad", yes: { type: "Keys", value: "^s" } },
+    ],
+  });
+  check(
+    db.history[0].result.includes("requires Foreground"),
+    "unsupported branch preflight",
+  );
   console.log("Stop key:", stopKey);
   return "Passed: simulated recording, persistence, onboarding, deck, button, studio, native state, foreground guard, playback, activity, settings, mini";
 })();

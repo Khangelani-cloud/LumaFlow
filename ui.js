@@ -468,7 +468,7 @@ function editor() {
     )
     .join(
       "",
-    )}　${foreground(steps) ? "Foreground" : "Background capable"}　${B(I("play") + "Run", () => run(current), "blue")}</div><article>${advanced ? "<nav><h3>Actions</h3>" + types.map((t) => B(icon(t) + t, () => step(null, t))).join("") + "</nav>" : ""}<section class="${advanced ? "dots" : ""}"><div class="flow" style="zoom:${advanced ? zoom : 1}"><h3>${advanced ? "▷ Start" : "Workflow steps"}</h3>${nodes}<div class="row">${B(I("circle-dot") + "Record more steps", () => record(current))}${B("+ Add step", () => step())}</div></div></section>${
+    )}　${modeControl()}　${B(I("play") + "Run", () => run(current), "blue")}</div>${current.background ? '<div class="mode-note">' + esc(backgroundHint(steps)) + "</div>" : ""}<article>${advanced ? "<nav><h3>Actions</h3>" + types.map((t) => B(icon(t) + t, () => step(null, t))).join("") + "</nav>" : ""}<section class="${advanced ? "dots" : ""}"><div class="flow" style="zoom:${advanced ? zoom : 1}"><h3>${advanced ? "▷ Start" : "Workflow steps"}</h3>${nodes}<div class="row">${B(I("circle-dot") + "Record more steps", () => record(current))}${B("+ Add step", () => step())}</div></div></section>${
     advanced
       ? '<nav class="wide"><h3>Properties</h3>' +
         esc(steps[selected]?.type) +
@@ -571,6 +571,77 @@ function step(s, type = "Wait") {
   $("#kind").onchange = hints;
   hints();
 }
+function modeControl() {
+  return (
+    '<select aria-label="Playback mode" id="playbackMode" data-change="' +
+    act((x) => {
+      current.background = x.value === "Background";
+      save();
+      render();
+    }) +
+    '"><option>Foreground</option><option ' +
+    (current.background ? "selected" : "") +
+    ">Background</option></select>"
+  );
+}
+// Compile an isolated copy so switching modes never rewrites recorded steps.
+function backgroundPlan(source) {
+  const steps = structuredClone(source);
+  let fieldTarget;
+  function validate(step, n) {
+    if (!step) return;
+    function fail(reason) {
+      throw Error("Step " + n + " · " + reason);
+    }
+    if (step.type === "Wait") return;
+    if (cond(step)) {
+      fieldTarget = null;
+      validate(step.yes, n);
+      validate(step.no, n);
+      fieldTarget = null;
+      return;
+    }
+    if (step.type === "Focus") {
+      step.skip = true;
+      fieldTarget = null;
+      return;
+    }
+    if (!["Click", "Scroll", "Text"].includes(step.type))
+      fail(step.type + " requires Foreground mode.");
+    if (!step.app) fail("Missing target application.");
+    if (step.type === "Text") {
+      if (!fieldTarget || fieldTarget.app !== step.app)
+        fail("Record a click on the destination text field before Text.");
+      step.selector = fieldTarget.selector;
+      return;
+    }
+    fieldTarget = null;
+    if (!step.selector)
+      fail("Re-record this action on a UI Automation control.");
+    if (step.type === "Click") {
+      if (!step.value.endsWith(",left"))
+        fail("Only left clicks are supported in Background mode.");
+      if (/^(Edit$|RichEdit)/i.test(step.selector.Class)) {
+        fieldTarget = step;
+        step.skip = true;
+      }
+    }
+  }
+  steps.forEach((s, i) => validate(s, i + 1));
+  if (!steps.some((s) => !s.skip))
+    throw Error(
+      "No background actions. Add Text after a recorded field click.",
+    );
+  return steps;
+}
+function backgroundHint(steps) {
+  try {
+    backgroundPlan(steps);
+    return "Keep target apps open behind your work. Focus steps are skipped. Text appends to the end of the last recorded Windows edit field.";
+  } catch (e) {
+    return "Cannot run in background · " + e.message;
+  }
+}
 function foreground(steps) {
   return steps.some(
     (s) =>
@@ -585,6 +656,7 @@ async function run(item) {
   if (!item.steps.length) return studio(item);
   let job = (active = {
     item,
+    background: !!item.background,
     index: 0,
     start: Date.now(),
     steps: structuredClone(item.steps),
@@ -605,11 +677,13 @@ async function run(item) {
     await wait(0);
     if (job.stop) throw Error("Stopped");
     if (s.type === "Wait") return wait(Number(s.value));
-    let r = await call("action", s);
+    if (job.background && s.skip) return;
+    let r = await call(job.background ? "background" : "action", s);
     if (cond(s)) await execute(r === "yes" ? s.yes : s.no);
   }
   try {
-    if (foreground(job.steps)) {
+    if (job.background) job.steps = backgroundPlan(job.steps);
+    else if (foreground(job.steps)) {
       if (!stopKey) throw Error("No emergency shortcut available");
       toast("Foreground run in 2 seconds · " + stopKey + " stops");
       await wait(2000);
@@ -647,7 +721,7 @@ function stop() {
 function activity() {
   return `<section><h2>Activity</h2><div class="panel"><h3>Running (${active ? 1 : 0})</h3>${
     active
-      ? `<div class="row">${esc(active.item.name)} <progress max="${active.steps.length}" value="${active.index}"></progress> ${active.index} / ${active.steps.length}<em></em>${B(
+      ? `<div class="row">${esc(active.item.name)} · ${active.background ? "Background" : "Foreground"} <progress max="${active.steps.length}" value="${active.index}"></progress> ${active.index} / ${active.steps.length}<em></em>${B(
           active.paused ? "Resume" : "Pause",
           () => {
             active.paused = !active.paused;

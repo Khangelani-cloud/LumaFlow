@@ -94,11 +94,16 @@ partial class Native
             string value = args[1], target = args[2];
             if (value == "--stdin")
             {
-                using var input = JsonDocument.Parse(Console.ReadLine()!);
+                using var input = JsonDocument.Parse(Console.ReadLine()!.TrimStart('\uFEFF'));
                 var payload = input.RootElement;
                 if (payload.ValueKind == JsonValueKind.String) value = payload.GetString();
                 else { value = payload.GetProperty("value").GetString(); selector = payload.GetProperty("selector").Deserialize<ElementTarget>(); }
                 if (op == "Drag") Task.Run(() => { Console.ReadLine(); cancelled = true; });
+            }
+            if (op.StartsWith("Background:", StringComparison.Ordinal))
+            {
+                BackgroundAction(op.Substring(11), value, target, selector);
+                return 0;
             }
             if (op is "Drag" or "Scroll" || op == "Click" || op == "Keys" || op == "Text")
             {

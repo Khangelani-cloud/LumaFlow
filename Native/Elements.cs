@@ -48,6 +48,16 @@ partial class Native
         var window = AutomationElement.FromHandle(handle);
         if (window.Current.ClassName != selector.WindowClass || !Front().Equals(app, StringComparison.OrdinalIgnoreCase))
             throw new Exception("Expected a different window for " + app);
+        var element = ResolveControl(window, selector);
+        var box = element.Current.BoundingRectangle;
+        int x = (int)(box.Left + selector.X * box.Width), y = (int)(box.Top + selector.Y * box.Height);
+        var hit = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+        if (GetForegroundWindow() != handle || !Automation.Compare(hit, element))
+            throw new Exception("Recorded control is covered or changed");
+        return AdjustPointer(op, value, selector, box, x, y);
+    }
+    static AutomationElement ResolveControl(AutomationElement window, ElementTarget selector)
+    {
         var conditions = new List<Condition>{
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.LookupById(selector.Type)),
             new PropertyCondition(AutomationElement.ClassNameProperty,selector.Class)
@@ -61,10 +71,11 @@ partial class Native
         var box = element.Current.BoundingRectangle;
         if (!element.Current.IsEnabled || element.Current.IsPassword || box.IsEmpty || box.Width < 2 || box.Height < 2)
             throw new Exception("Recorded control unavailable");
-        int x = (int)(box.Left + selector.X * box.Width), y = (int)(box.Top + selector.Y * box.Height);
-        var hit = AutomationElement.FromPoint(new System.Windows.Point(x, y));
-        if (GetForegroundWindow() != handle || !Automation.Compare(hit, element))
-            throw new Exception("Recorded control is covered or changed");
+        return element;
+    }
+
+    static string AdjustPointer(string op, string value, ElementTarget selector, System.Windows.Rect box, int x, int y)
+    {
         if (op == "Drag")
         {
             var pair = value.Split(':', 2);

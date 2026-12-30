@@ -167,8 +167,17 @@ ipcMain.handle("control", async (e, op, ...a) => {
           filters: [{ name: "Applications", extensions: ["exe"] }],
         })
       ).filePaths[0];
+    case "background":
     case "action": {
       let { type, value = "", app: target = "" } = a[0];
+      const background = op === "background";
+      const query = ["If open", "If minimized"].includes(type);
+      if (
+        background &&
+        !query &&
+        (!["Click", "Text", "Scroll"].includes(type) || !a[0].selector)
+      )
+        throw Error("Unsupported background step");
       if (type === "Launch") {
         if (
           test ||
@@ -208,7 +217,11 @@ ipcMain.handle("control", async (e, op, ...a) => {
       return new Promise((ok, no) => {
         const child = execFile(
           native,
-          [type, "--stdin", target],
+          [
+            background && !query ? "Background:" + type : type,
+            "--stdin",
+            target,
+          ],
           { windowsHide: true, timeout: type === "Drag" ? 0 : 8000 },
           (err, out, msg) => {
             if (dragging === child) dragging = null;

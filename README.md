@@ -16,9 +16,21 @@ New clicks, wheel events and drags try to identify the Windows control at the po
 
 Playback searches the foreground window and requires a unique visible match. Missing, ambiguous, covered or disabled targets stop playback. Editing a step preserves its selector. Uncheck UI Automation to deliberately use fixed coordinates instead. A drag scales relative to its starting control, not an independent drop target. Keyboard actions still use foreground focus. Controls that redraw or change identity may require re-recording.
 
+## Background playback
+
+In Studio, pick **Background** next to Run. This setting is saved per workflow and also applies to deck buttons and hotkeys. Existing workflows start in Foreground mode. Recording itself remains interactive.
+
+- Leave one matching target window open, restored and behind another application. Avoid interacting with it during playback. LumaFlow skips Focus steps and checks for a unique matching control.
+- Record a left click on a standard Windows Edit or RichEdit field, followed by Send text or a Text step targeting the same process. Background mode **appends at the end**. It does not place the caret at the recorded coordinates or replace selected text. Never enter secrets. Text stays in local workflow storage.
+- Compatible controls support button activation, toggles, selection and scrolling. Wheel distance is approximate. Wait and window-state conditions work in both modes.
+- Keys, dragging, coordinate-only input, non-left clicks, launching and window changes are blocked before the run. Control availability is checked at runtime. An unavailable control can stop a partially completed workflow. No automatic switch to foreground input occurs.
+- An application's own behavior (such as opening a dialog) can still change focus. UI Automation providers differ. Test workflows with disposable data. A completed action means its request returned, not that the application completed all downstream work.
+
+Run **background-apps.ps1** in Windows PowerShell from the repo after building. Close classic Notepad and Character Map first. Keep the interactive desktop idle during setup and testing. This script records controls, types into a separate foreground test window, checks background text in both applications, scrolls Notepad and toggles Character Map's Advanced view back to its original state.
+
 ## Limits
 
-The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Playback needs the foreground for input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No installer, signing, import/export or unrestricted node graph yet.
+The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No installer, signing, import/export or unrestricted node graph yet.
 
 The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images. ## Integration checks
 
