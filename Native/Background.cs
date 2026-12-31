@@ -36,7 +36,37 @@ partial class Native
         if (ControlMessage(hwnd, 0x000E) <= before) throw new Exception("Text was not appended.");
     }
 
-    static void BackgroundAction(string action, string value, string app, ElementTarget selector)
+    static void ActivateControl(AutomationElement element, nint root, ElementTarget selector, string value, bool background)
+    {
+        var action = selector.Action;
+        if (action != null && (action != value || action != ControlAction(element)))
+            throw new Exception("Recorded control action is no longer available.");
+        if ((GetForegroundWindow() == root) == background)
+            throw new Exception("Target window focus changed.");
+        var info = element.Current;
+        nint hwnd = info.NativeWindowHandle;
+        // Legacy UIA providers can implement Toggle by moving the real pointer.
+        if (info.ClassName.Equals("Button", StringComparison.OrdinalIgnoreCase) && hwnd != 0 && GetAncestor(hwnd, 2) == root)
+        {
+            int kind = GetWindowLongW(hwnd, -16) & 15;
+            if (kind is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 9)) throw new Exception("Unsupported button style");
+            if (kind is 2 or 3)
+            { // BS_CHECKBOX or BS_AUTOCHECKBOX: BM_CLICK can be ignored on inactive dialogs
+                var next = ControlMessage(hwnd, 0xF0) == 0 ? 1 : 0;
+                if (kind == 3) ControlMessage(hwnd, 0xF1, next);
+                ControlMessage(GetParent(hwnd), 0x111, GetDlgCtrlID(hwnd) & 0xffff, hwnd); // BN_CLICKED
+                if (ControlMessage(hwnd, 0xF0) != next) throw new Exception("The app rejected the checkbox change.");
+            }
+            else ControlMessage(hwnd, 0xF5); // BM_CLICK
+        }
+        else if (info.FrameworkId == "Win32") throw new Exception("This Windows control may require the physical pointer.");
+        else if ((action == null || action == "Toggle") && element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle)) ((TogglePattern)toggle).Toggle();
+        else if ((action == null || action == "Select") && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var select)) ((SelectionItemPattern)select).Select();
+        else if ((action == null || action == "Invoke") && element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke)) ((InvokePattern)invoke).Invoke();
+        else throw new Exception("This control has no supported click action.");
+    }
+
+    static void BackgroundAction(string action, string value, string app, ElementTarget selector, ObsConnection obs)
     {
         if (selector == null || string.IsNullOrWhiteSpace(app)) throw new Exception("Missing UI Automation target");
         var windows = new List<nint>();
@@ -48,36 +78,26 @@ partial class Native
         var matches = windows.Where(h => AutomationElement.FromHandle(h).Current.ClassName == selector.WindowClass).Take(2).ToList();
         if (matches.Count != 1) throw new Exception("Expected exactly one open " + app + " window matching this recording.");
         var root = matches[0];
+        bool obsButton = action == "Click" && app.Equals("obs64", StringComparison.OrdinalIgnoreCase) &&
+            selector.WindowClass == "OBSBasic" && selector.Class == "QPushButton" && selector.Type == ControlType.Button.Id;
+        if (obsButton && selector.Label == "Transition" && selector.Action == "Invoke" && value == "Invoke")
+        {
+            Transition(obs, bound ?? Describe(root)).GetAwaiter().GetResult();
+            return;
+        }
         if (IsIconic(root)) throw new Exception("Restore " + app + " first. It can stay behind other windows.");
         var window = AutomationElement.FromHandle(root);
         var element = ResolveControl(window, selector);
+        if (obsButton && element.Current.Name == "Transition" && value.EndsWith(",left"))
+        {
+            Transition(obs, bound ?? Describe(root)).GetAwaiter().GetResult();
+            return;
+        }
         if (element.Current.ProcessId != window.Current.ProcessId || GetForegroundWindow() == root)
             throw new Exception("Background target is active or belongs to a different process.");
         if (action == "Text") AppendText(element, root, value);
-        else if (action == "Click" && value.EndsWith(",left"))
-        {
-            var info = element.Current;
-            nint hwnd = info.NativeWindowHandle;
-            // Legacy UIA providers can implement Toggle by moving the real pointer.
-            if (info.ClassName.Equals("Button", StringComparison.OrdinalIgnoreCase) && hwnd != 0 && GetAncestor(hwnd, 2) == root)
-            {
-                int kind = GetWindowLongW(hwnd, -16) & 15;
-                if (kind is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 9)) throw new Exception("Unsupported button style");
-                if (kind is 2 or 3)
-                { // BS_CHECKBOX or BS_AUTOCHECKBOX: BM_CLICK can be ignored on inactive dialogs
-                    var next = ControlMessage(hwnd, 0xF0) == 0 ? 1 : 0;
-                    if (kind == 3) ControlMessage(hwnd, 0xF1, next);
-                    ControlMessage(GetParent(hwnd), 0x111, GetDlgCtrlID(hwnd) & 0xffff, hwnd); // BN_CLICKED
-                    if (ControlMessage(hwnd, 0xF0) != next) throw new Exception("The app rejected the checkbox change.");
-                }
-                else ControlMessage(hwnd, 0xF5); // BM_CLICK
-            }
-            else if (info.FrameworkId == "Win32") throw new Exception("This Windows control may require the physical pointer.");
-            else if (element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle)) ((TogglePattern)toggle).Toggle();
-            else if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var select)) ((SelectionItemPattern)select).Select();
-            else if (element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke)) ((InvokePattern)invoke).Invoke();
-            else throw new Exception("This control has no background click action.");
-        }
+        else if (action == "Click" && (selector.Action != null || value.EndsWith(",left")))
+            ActivateControl(element, root, selector, value, true);
         else if (action == "Scroll")
         {
             var args = value.Split(',');

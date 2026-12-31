@@ -166,6 +166,8 @@ function createRunner(job, call, wait, ask) {
       try {
         await call(job.background ? "background" : "action", action);
       } catch (error) {
+        if (error.message.includes("OBS transition sent but unconfirmed"))
+          error.dispatched = true;
         if (s.type === "Close") {
           error.dispatched = true;
           if (

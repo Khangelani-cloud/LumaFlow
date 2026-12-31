@@ -99,11 +99,13 @@ partial class Native
             if (op == "Windows") { var q = JsonSerializer.Deserialize<Query>(Console.ReadLine()!.TrimStart('\uFEFF')); Console.WriteLine(JsonSerializer.Serialize(Windows(q))); return 0; }
             int timeout = 3000;
             ElementTarget selector = null;
+            ObsConnection obs = null;
             string value = args[1], target = args[2];
             if (value == "--stdin")
             {
                 using var input = JsonDocument.Parse(Console.ReadLine()!.TrimStart('\uFEFF'));
                 var payload = input.RootElement;
+                    if (payload.TryGetProperty("obs", out var connection)) obs = connection.Deserialize<ObsConnection>();
                 if (payload.ValueKind == JsonValueKind.String) value = payload.GetString();
                 else
                 {
@@ -120,13 +122,24 @@ partial class Native
             }
             if (op.StartsWith("Background:", StringComparison.Ordinal))
             {
-                BackgroundAction(op.Substring(11), value, target, selector);
+                BackgroundAction(op.Substring(11), value, target, selector, obs);
                 return 0;
             }
             if (op is "Drag" or "Scroll" || op == "Click" || op == "Keys" || op == "Text")
             {
                 if (target.Length == 0 || !Front().Equals(target, StringComparison.OrdinalIgnoreCase)) throw new Exception("Expected foreground app: " + target);
-                if (op is "Click" or "Drag" or "Scroll") PlayPointer(op, selector == null ? value : Retarget(op, value, selector, target), target);
+                if (op == "Click" && selector?.Action != null)
+                {
+                    var root = GetForegroundWindow();
+                    var window = System.Windows.Automation.AutomationElement.FromHandle(root);
+                    if (window.Current.ClassName != selector.WindowClass || !Front().Equals(target, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("Expected a different window for " + target);
+                    var element = ResolveControl(window, selector);
+                    if (element.Current.ProcessId != window.Current.ProcessId || GetForegroundWindow() != root)
+                        throw new Exception("Target window changed");
+                    ActivateControl(element, root, selector, value, false);
+                }
+                else if (op is "Click" or "Drag" or "Scroll") PlayPointer(op, selector == null ? value : Retarget(op, value, selector, target), target);
                 else if (op == "Keys") SendKeys.SendWait(value);
                 else PlayText(value, target);
                 return 0;

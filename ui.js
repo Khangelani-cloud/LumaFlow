@@ -490,6 +490,8 @@ function targetDescription(s) {
       ? "Screen coordinates"
       : "";
   const { Class, Label, Id } = s.selector;
+  if (s.selector.Action)
+    return (s.app === "obs64" ? "OBS" : s.app) + " · " + (Label || Id);
   return (
     "UI Automation · " +
     [Class, Label || Id || "control"].filter(Boolean).join(" ")
@@ -502,7 +504,8 @@ function editor() {
       (s, i) =>
         `<div class="node ${selected === i ? "chosen" : ""}" draggable="true" data-drag="${i}">${B(
           icon(s.type) +
-            esc(s.type) +
+            esc(s.selector?.Action || s.type) +
+            (s.selector?.Action ? " · " + esc(targetDescription(s)) : "") +
             (s.bind ? " → " + esc(s.bind) : "") +
             (s.rule?.ref
               ? " · @" + esc(s.rule.ref)
@@ -511,9 +514,13 @@ function editor() {
                 : s.rule?.title
                   ? " · " + esc(s.rule.title)
                   : "") +
-            (targetDescription(s) ? " · " + esc(targetDescription(s)) : "") +
-            "　" +
-            esc(s.type === "Drag" ? s.value.slice(0, 33) + "…" : s.value),
+            (s.selector?.Action
+              ? ""
+              : (targetDescription(s)
+                  ? " · " + esc(targetDescription(s))
+                  : "") +
+                "　" +
+                esc(s.type === "Drag" ? s.value.slice(0, 33) + "…" : s.value)),
           () => {
             selected = i;
             step(s);
@@ -617,7 +624,11 @@ function step(s, type = "Wait") {
       if (inputStep(type)) {
         item.app = $("#target").value;
         if (!item.app) return alert("Enter target process");
-        if ($("#useElement")?.checked) {
+        if (type === "Click" && v.selector?.Action) {
+          item.selector = v.selector;
+          item.value = v.selector.Action;
+          item.app = v.app;
+        } else if ($("#useElement")?.checked) {
           if (item.app !== s.app)
             return alert("Uncheck UI Automation to change the target process.");
           item.selector = s.selector;
@@ -641,9 +652,14 @@ function step(s, type = "Wait") {
   );
   function hints() {
     let t = $("#kind").value;
+    const action = t === "Click" && v.selector?.Action;
+    if (action) $("#val").value = action;
+    else if ($("#val").readOnly) $("#val").value = "";
+    $("#val").readOnly = !!action;
     $(".browse").hidden = t !== "Launch";
-    $("#val").parentElement.querySelector("span").textContent =
-      webActions[t]?.[0] || "Value";
+    $("#val").parentElement.querySelector("span").textContent = action
+      ? "Control action"
+      : webActions[t]?.[0] || "Value";
     $("#hint").textContent =
       webActions[t]?.[1] ||
       {
@@ -654,7 +670,10 @@ function step(s, type = "Wait") {
         Launch: "Choose an .exe or type notepad, calc, explorer or mspaint",
         Scroll: "x,y,wheel delta,direction — 500,300,-120,vertical",
         Drag: "Button and timed points — left:[[500,300,0],[600,300,400]]",
-        Click: "Screen pixels, e.g. 500,300,left",
+        Click: action
+          ? targetDescription(v) +
+            " · Runs directly without moving the pointer. Record again to change the control."
+          : "Screen pixels, e.g. 500,300,left",
         Keys: "Windows SendKeys syntax, e.g. ^s or {ENTER}",
         Text: "Literal text. Stored locally in plain text.",
         Wait: "Milliseconds (0–600000)",
@@ -668,7 +687,7 @@ function step(s, type = "Wait") {
       webHelp +
       (inputStep(t)
         ? field("Target process", input("target", v.app)) +
-          (v.selector && v.type === t
+          (!action && v.selector && v.type === t
             ? field(
                 esc(targetDescription(v)),
                 '<input id="useElement" type="checkbox" checked>',
@@ -700,6 +719,7 @@ function step(s, type = "Wait") {
           : webActions[t]?.[2]
             ? field(webActions[t][2], input("argument", v.argument))
             : "");
+    if (action) $("#target").readOnly = true;
     $("#window-editor").innerHTML = targetOptions(t, t === v.type ? v : {});
     setupWindowEditor(t, v);
   }
@@ -769,7 +789,7 @@ function backgroundPlan(source) {
     if (!step.selector)
       fail("Re-record this action on a UI Automation control.");
     if (step.type === "Click") {
-      if (!step.value.endsWith(",left"))
+      if (!step.selector.Action && !step.value.endsWith(",left"))
         fail("Only left clicks are supported in Background mode.");
       if (/^(Edit$|RichEdit)/i.test(step.selector.Class)) {
         fieldTarget = step;
@@ -787,6 +807,10 @@ function backgroundPlan(source) {
 function backgroundHint(steps) {
   try {
     backgroundPlan(steps);
+    if (
+      steps.some((s) => s.app === "obs64" && s.selector?.Label === "Transition")
+    )
+      return "OBS Transition uses the local WebSocket server. Configure it in Settings and leave Studio Mode on.";
     if (steps.some((s) => isWeb(s.type)))
       return "Browser steps use a private headless Edge session. Start with Web open. Web read saves results to Activity.";
     return "Keep target apps open behind your work. Focus steps are skipped. Text appends to the end of the last recorded Windows edit field.";
@@ -907,6 +931,46 @@ function toggle(name, obj, k) {
     )}">`,
   );
 }
+async function configureObs() {
+  const saved = await call("obs-settings").catch(() => null);
+  popup(
+    "OBS Studio",
+    "<p>In OBS, open Tools → WebSocket Server Settings. Enable the server and authentication. Use Show Connect Info to find the password.</p>" +
+      field("Local port", input("obsPort", saved?.port ?? 4455, "number")) +
+      field(
+        saved ? "Replace password" : "Server password",
+        input("obsPassword", "", "password"),
+      ) +
+      "<p>Windows encrypts the password on this PC. LumaFlow connects only to the selected local OBS instance.</p>" +
+      (saved
+        ? B("Forget connection", async () => {
+            await call("obs-settings", null);
+            modal.close();
+            toast("OBS connection removed");
+          })
+        : ""),
+    async () => {
+      try {
+        await call("obs-settings", {
+          port: Number($("#obsPort").value),
+          password: $("#obsPassword").value,
+        });
+        modal.close();
+        toast("OBS connection saved");
+      } catch (e) {
+        alert(e.message);
+      }
+    },
+  );
+  const password = $("#obsPassword");
+  modal.addEventListener(
+    "close",
+    () => {
+      password.value = "";
+    },
+    { once: true },
+  );
+}
 function settings() {
   return `<section><h2>Settings</h2><div class="panel"><h3>Editor</h3>${toggle("Open in Advanced mode by default", db, "advanced")}<h3>Mini Deck</h3>${toggle("Always on top", db, "top")}${toggle("Show deck tabs", db, "tab")}${field(
     "Opacity",
@@ -916,7 +980,7 @@ function settings() {
         save();
       },
     )}">`,
-  )}<h3>Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
+  )}<h3>OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}<h3>Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
     "Clear run history",
     () => {
       db.history = [];

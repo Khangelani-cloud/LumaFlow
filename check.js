@@ -50,6 +50,21 @@
   check($(".log"), "activity");
   nav("Settings");
   check($(".panel"), "settings");
+  await configureObs();
+  check(
+    $("#obsPort").value === "4455" && $("#obsPassword").type === "password",
+    "OBS settings",
+  );
+  $("#obsPassword").value = "test-only-password";
+  click("Save");
+  const savedObs = await call("obs-settings");
+  check(
+    savedObs?.port === 4455 &&
+      !savedObs.password &&
+      !localStorage.luma.includes("test-only-password"),
+    "OBS password isolated",
+  );
+  check((await call("obs-settings", null)) === null, "forget OBS connection");
   nav("Dashboard");
   toggleMini();
   check($(".tabs"), "mini");
@@ -154,6 +169,26 @@
     "coordinates blocked before playback",
   );
   const fieldClick = current.steps[1];
+  const transition = {
+    type: "Click",
+    app: "obs64",
+    value: "Invoke",
+    selector: { Class: "QPushButton", Label: "Transition", Action: "Invoke" },
+  };
+  current.steps.push(transition);
+  step(transition);
+  check(
+    $("#val").readOnly &&
+      !$("#useElement") &&
+      $("#hint").textContent.includes("OBS · Transition"),
+    "named control action",
+  );
+  click("Save");
+  const savedAction = current.steps.pop();
+  check(
+    backgroundPlan([savedAction])[0].selector.Action === "Invoke",
+    "control action survives editing and background planning",
+  );
   const plan = backgroundPlan([
     { type: "Focus", value: "notepad" },
     fieldClick,
@@ -310,6 +345,21 @@
   const prev = mockJob.warnings.length;
   await branch({ type: "Close", value: "notepad", failure: "Skip" });
   check(acted.length === 3 && mockJob.warnings.length === prev, "silent skip");
+  let sent = 0;
+  const uncertain = createRunner(
+    { ...mockJob, background: true, warnings: [] },
+    async (op) => {
+      if (op === "windows") return [{ ...mock, app: "obs64" }];
+      sent++;
+      throw Error(
+        "OBS transition sent but unconfirmed. Check Program before running again.",
+      );
+    },
+    async () => {},
+    async () => null,
+  );
+  await uncertain({ ...transition, failure: "Retry", retries: 2 });
+  check(sent === 1, "avoid repeating an unconfirmed transition");
   console.log("Stop key:", stopKey);
   return "Passed: simulated recording, persistence, onboarding, deck, button, studio, native state, foreground guard, playback, activity, settings, mini";
 })();

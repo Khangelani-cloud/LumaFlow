@@ -6,11 +6,29 @@ partial class Native
 {
     // Persist control identity and fractional offsets, never the control's Value or document text.
     record ElementTarget(int Type, string Id, string Class, string Label, string WindowClass,
-        double X, double Y, double Width, double Height);
+        double X, double Y, double Width, double Height, string Action = null);
+
+    static string ControlAction(AutomationElement element)
+    {
+        var info = element.Current;
+        var type = info.ControlType;
+        if (type != ControlType.Button && type != ControlType.CheckBox &&
+            type != ControlType.RadioButton && type != ControlType.TabItem &&
+            type != ControlType.MenuItem && type != ControlType.Hyperlink) return null;
+        if (info.ClassName == "Button" && info.NativeWindowHandle != 0)
+            return (GetWindowLongW(info.NativeWindowHandle, -16) & 15) switch
+            {
+                0 or 1 => "Invoke", 2 or 3 or 5 or 6 => "Toggle", 4 or 9 => "Select", _ => null
+            };
+        if (info.FrameworkId == "Win32") return null;
+        if (element.TryGetCurrentPattern(TogglePattern.Pattern, out _)) return "Toggle";
+        if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _)) return "Select";
+        return element.TryGetCurrentPattern(InvokePattern.Pattern, out _) ? "Invoke" : null;
+    }
 
     [DllImport("user32")] static extern nint GetAncestor(nint window, uint flags);
     static readonly SemaphoreSlim probes = new(3);
-    static Task<ElementTarget> Locate(Point point)
+    static Task<ElementTarget> Locate(Point point, bool left = false)
     {
         var handle = WindowFromPoint(point);
         var root = GetAncestor(handle, 2);
@@ -29,13 +47,16 @@ partial class Native
                     !box.Contains(pos) || GetAncestor(WindowFromPoint(point), 2) != root) return null;
                 var type = info.ControlType;
                 var label = "";
-                if (string.IsNullOrEmpty(info.AutomationId) && (type == ControlType.Button ||
+                // A button can disable itself during the operation it just started.
+                // Check availability at playback, when the action is dispatched.
+                var action = left ? ControlAction(element) : null;
+                if (action != null || string.IsNullOrEmpty(info.AutomationId) && (type == ControlType.Button ||
                     type == ControlType.CheckBox || type == ControlType.RadioButton || type == ControlType.TabItem))
                     label = info.Name;
                 if (string.IsNullOrEmpty(info.AutomationId) && string.IsNullOrEmpty(label) &&
                     type != ControlType.Edit && type != ControlType.Document) return null;
                 return new ElementTarget(type.Id, info.AutomationId, info.ClassName, label, window.ClassName,
-                    (point.X - box.Left) / box.Width, (point.Y - box.Top) / box.Height, box.Width, box.Height);
+                    (point.X - box.Left) / box.Width, (point.Y - box.Top) / box.Height, box.Width, box.Height, action);
             }
             catch (Exception) { return null; } // inaccessible or transient provider
             finally { probes.Release(); }

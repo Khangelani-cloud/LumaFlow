@@ -73,6 +73,7 @@ try{
     $request.value='LF-test'
     if($name -eq 'charmap'){
      $toggle=$r.StandardOutput.ReadLine()|ConvertFrom-Json
+     if($toggle.value -ne 'Toggle' -or $toggle.selector.Action -ne 'Toggle' -or ($toggle.selector.PSObject.Properties.Name -match '^(X|Y|Width|Height)$')){throw 'Expected a position-independent checkbox action'}
      if($toggle.selector.Id -ne '119' -or [BackgroundTest]::SendMessageW($button,0xF0,[IntPtr]::Zero,[IntPtr]::Zero) -eq $state){throw 'Checkbox was not toggled during recording'}
     }
    }finally{if(!$r.HasExited){$r.Kill()}}

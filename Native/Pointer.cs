@@ -28,6 +28,12 @@ partial class Native
             try { selector = await probe.WaitAsync(TimeSpan.FromMilliseconds(600)); }
             catch (TimeoutException) { }
         }
+        if (type == "Click" && selector?.Action != null)
+        {
+            var control = new { selector.Type, selector.Id, selector.Class, selector.Label, selector.WindowClass, selector.Action };
+            return JsonSerializer.Serialize(new { type, value = selector.Action, app, duration, selector = control, window = await window });
+        }
+        if (selector?.Action != null) selector = selector with { Action = null };
         return JsonSerializer.Serialize(new { type, value, app, duration, selector, window = await window });
     }
     static void Emit(string type, string value, string app, int duration = 0, Task<ElementTarget> probe = null) =>
@@ -48,7 +54,7 @@ partial class Native
                 case 0x207:
                     mouseRoot = GetAncestor(WindowFromPoint(p), 2); owner = Owner(mouseRoot); trail.Clear();
                     if (!Allowed(owner)) break;
-                    anchor = Locate(p);
+                    anchor = Locate(p, msg == 0x201);
                     button = msg == 0x201 ? "left" : msg == 0x204 ? "right" : "middle";
                     start = info.time; trail.Add([p.X, p.Y, 0]); break;
                 case 0x200:

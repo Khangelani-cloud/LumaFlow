@@ -6,6 +6,7 @@ const {
   ipcMain,
   globalShortcut: g,
   dialog,
+  safeStorage,
   screen,
 } = require("electron");
 const { spawn, execFile } = require("child_process"),
@@ -23,6 +24,21 @@ const native = path.join(
   __dirname,
   "Native/bin/Release/net8.0-windows/Native.exe",
 );
+const obsFile = path.join(app.getPath("userData"), "obs.json");
+function obsSettings(includePassword = false) {
+  if (!fs.existsSync(obsFile)) return null;
+  try {
+    const { port, encrypted } = JSON.parse(fs.readFileSync(obsFile, "utf8"));
+    return includePassword
+      ? {
+          port,
+          password: safeStorage.decryptString(Buffer.from(encrypted, "base64")),
+        }
+      : { port };
+  } catch {
+    throw Error("Re-enter the OBS connection in Settings.");
+  }
+}
 let dragging;
 let w,
   rec,
@@ -93,6 +109,26 @@ function resize(m, width, height, top = true, opacity = 1) {
 }
 ipcMain.handle("control", async (e, op, ...a) => {
   switch (op) {
+    case "obs-settings":
+      if (a[0] === null) fs.rmSync(obsFile, { force: true });
+      else if (a[0]) {
+        const { port, password } = a[0];
+        if (
+          !Number.isInteger(port) ||
+          port < 1 ||
+          port > 65535 ||
+          typeof password !== "string" ||
+          !password
+        )
+          throw Error("Enter a valid OBS port and password.");
+        if (!safeStorage.isEncryptionAvailable())
+          throw Error("Windows encryption unavailable.");
+        const encrypted = safeStorage
+          .encryptString(password)
+          .toString("base64");
+        fs.writeFileSync(obsFile, JSON.stringify({ port, encrypted }));
+      }
+      return obsSettings();
     case "check-position":
       if (!test) return;
       if (a[0]) {
@@ -286,6 +322,14 @@ ipcMain.handle("control", async (e, op, ...a) => {
         ].includes(type)
       )
         throw Error("Invalid action");
+      const obs =
+        background &&
+        type === "Click" &&
+        /^obs64$/i.test(target) &&
+        a[0].selector?.Class === "QPushButton" &&
+        (!a[0].selector.Label || a[0].selector.Label === "Transition")
+          ? obsSettings(true)
+          : undefined;
       return new Promise((ok, no) => {
         const child = execFile(
           native,
@@ -313,6 +357,7 @@ ipcMain.handle("control", async (e, op, ...a) => {
           JSON.stringify({
             value,
             selector: a[0].selector,
+            obs,
             window: a[0].window,
             timeout: a[0].timeout,
           }) + "\n",

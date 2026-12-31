@@ -24,9 +24,13 @@ Early Windows desktop prototype. Requires Node.js, npm and the .NET 8 Windows De
 
 ## Windows UI Automation
 
-New clicks, wheel events and drags try to identify the Windows control at the pointer. Studio shows UI Automation or Screen coordinates. The selector stores a control type, class, automation ID or limited button label, window class and relative position. It does not read field values. Old recordings and unsupported controls retain fixed coordinates. Re-record old steps to enable control targeting.
+New left clicks on supported buttons, checkboxes, radio buttons, tabs, links and menu items record **Invoke**, **Toggle** or **Select**. Studio shows the action, app and control name or ID. These steps store the control type, class, automation ID, label and window class without pointer coordinates. Playback requires a unique, enabled control with the recorded action. If the label or action changes, record the step again. Toggle reverses the current state.
 
-Playback searches the foreground window and requires a unique visible match. Missing, ambiguous, covered or disabled targets stop playback. Editing a step preserves its selector. Uncheck UI Automation to deliberately use fixed coordinates instead. A drag scales relative to its starting control, not an independent drop target. Keyboard actions still use foreground focus. Controls that redraw or change identity may require re-recording.
+For example, enable Studio Mode in OBS and record a click on **Transition**. Look for **Invoke · OBS · Transition** in Studio. For background playback, configure the connection below.
+
+Other clicks, wheel events and drags use a position within a UI Automation control when possible. Studio shows Screen coordinates when no control was identified. The recorder does not read field values. Existing recordings keep their original behavior. Re-record a click to capture an action.
+
+Foreground playback searches the active window and requires a unique visible match. Missing, ambiguous or disabled targets stop playback. Physical clicks also require an uncovered target. Editing a step preserves its selector. For positional steps, uncheck UI Automation to use fixed coordinates. A drag scales relative to its starting control. Keyboard actions still use foreground focus.
 
 ## Browser workflows
 
@@ -53,6 +57,14 @@ In Studio, pick **Background** next to Run. This setting is saved per workflow a
 
 Run **background-apps.ps1** in Windows PowerShell from the repo after building. Close classic Notepad and Character Map first. Keep the interactive desktop idle during setup and testing. This script records controls, types into a separate foreground test window, checks background text in both applications, scrolls Notepad and toggles Character Map's Advanced view back to its original state.
 
+## OBS background transitions
+
+1. In OBS, open **Tools → WebSocket Server Settings**. Enable the server and authentication. Apply the settings and open **Show Connect Info**.
+2. In LumaFlow, go to **Settings → Configure OBS**. Save the port (normally 4455) and server password. Windows encrypts the password separately from workflows and history. Use **Forget connection** to remove it.
+3. Leave **Studio Mode** enabled with the desired scene in Preview. In LumaFlow Studio select **Background** for the workflow containing **Invoke · OBS · Transition**. Trigger it with a shortcut while working in another app.
+
+This integration targets the English **Transition** button in Windows OBS Studio (obs64). LumaFlow sends the [OBS WebSocket 5 transition command](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md#triggerstudiomodetransition) over IPv4 loopback after checking that the selected process owns the connection. It never falls back to clicking that button when the connection fails. One connection can be configured at a time. Other OBS controls still use ordinary desktop automation and may take focus. A successful response confirms OBS accepted the request. Add a Wait step for the effect duration if the next action depends on it finishing.
+
 ## Limits
 
 The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No installer, signing, import/export or unrestricted node graph yet.
@@ -60,6 +72,8 @@ The recorder tracks left, right and middle clicks, horizontal and vertical wheel
 The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images.
 
 ## Integration checks
+
+After building, run `./obs-test.ps1 -ObsPid 1234 -Port 4455` with the actual PID and port of a disposable, restored English portable OBS instance. Use two distinct blank scenes, Studio Mode, preview/program swapping and a short fade. Keep streaming and recording off. Enter the test server password at the prompt and leave the desktop idle. The test checks failed authentication and two transitions while typing in a separate foreground window.
 
 Run **npm run test:instances** with classic Notepad and Paint closed. The interactive test opens two disposable instances per application and tests selection, warning continuation, named references, restoration and closure. The background test also checks F6 picking and isolation between two identically titled Notepad windows.
 
