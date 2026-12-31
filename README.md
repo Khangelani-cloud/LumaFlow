@@ -5,10 +5,22 @@ Early Windows desktop prototype. Requires Node.js, npm and the .NET 8 Windows De
 ## Try it
 
 - Explore the sample deck or create your own. Click a tile to run it. Right-click to edit the shortcut, icon or workflow. Each tile owns its steps. Removing it removes that workflow.
-- Edit deck to reorder tiles by dragging. Grid changes save immediately. Right-click in Mini Deck to return to the dashboard.
+- Edit deck to reorder tiles by dragging. Grid changes save immediately. Drag Mini Deck using the dotted grip at the upper left. It remembers its position until you quit the app. In Mini Deck, click Dashboard (the expand icon on narrow windows), press Esc, or right-click a trigger to return to the dashboard.
 - Record workflow starts a visible capture session after confirmation. F8 pauses and F9 finishes. Review the saved steps in Studio before running. Use the stop shortcut in the footer to cancel between actions. Stopping interrupts a drag and releases the button. Other in-progress actions can finish. Stopping cannot undo actions.
-- To record literal text, click a text field in the destination, enter non-sensitive text in the overlay and choose **Send text**. This temporarily pauses capture, focuses the last recorded process and sends and saves the text. You can also add a Text step in Studio. Typing directly into external applications is not transcribed. Keys uses Windows Forms SendKeys syntax. Use process names without .exe. The two condition types check for a top-level window or minimized window. Each branch supports one action. The Advanced layout visualizes the same sequence.
-- Check the targeting label in Studio. UI Automation steps follow supported controls when windows move or resize. Screen coordinates steps require the original positions. Input requires a matching foreground process. This does not identify a particular document or control. Focus can fail or select a different window of the same app. Use harmless test data. Do not use elevated or sensitive applications.
+- To record literal text, click a text field in the destination, enter non-sensitive text in the overlay and choose **Send text**. This temporarily pauses capture, focuses the last recorded process and sends and saves the text. You can also add a Text step in Studio. Typing directly into external applications is not transcribed. Keys uses Windows Forms SendKeys syntax. Use process names without .exe. The two desktop condition types check for a top-level window or minimized window. Each branch supports one action. The Advanced layout visualizes the same sequence.
+- Check the targeting label in Studio. UI Automation steps follow supported controls when windows move or resize. Screen coordinates steps require the original positions. Input requires a matching foreground process. Use a reference for a particular document. Windows can block focus. Use harmless test data. Do not use elevated or sensitive applications.
+
+## Choosing a specific window
+
+1. In Studio add **Find Window**, enter the process (e.g. `notepad`) and use **Pick window**. Hover over the desired window and press F6, or press Escape to cancel. The preview lists titles, process IDs and handles. Refresh after opening or moving between apps.
+2. Set **Save window as** to `Report`. Alternatively use **Launch** and name its newly opened window. Launch monitors the spawned process for a new visible window. The optional reused-process setting accepts a single new window of the same app. Use Find Window when an app reuses an existing window or opens a tab.
+3. Add **Close**, choose **Reference**, and select `Report`. References are local to each run. If the window disappears, LumaFlow does not substitute a different instance. A normal Close requests closure and never confirms save prompts. The × in Mini Deck exits LumaFlow itself.
+
+**Matching.** Unique requires one eligible top-level window. Titles support case-insensitive exact, contains, wildcard (* and ?) and regular expression matching. Combine with class, executable path, PID and window handle. Newest and Oldest compare process start times. Ties stay ambiguous. Instance number is one-based, sorted by process start and then handle. Active means the OS foreground window at execution. All matches is a Close-only opt-in and applies to a snapshot of the matched windows.
+
+**Recording.** The recorder saves window titles and executable paths locally. Picking or recording duplicate titles uses This session, pinned to the window handle, class, process and process start time. These pins expire when apps restart. Use a title rule for future sessions or a Launch reference for new documents. Exact titles may change after an edit. Window selection also applies to focus, minimize, maximize, restore, desktop input, background control actions and window conditions. Conditions test whether any matching window exists or is minimized. Desktop windows and headless browser tabs are separate.
+
+**Failure handling.** Close defaults to continuing when already closed and warning when ambiguous. Other actions default to stopping. Configure Skip, Warn and continue, Retry, Wait until available, Ask or Recovery in the step editor. Recovery runs one alternate action. Retries may repeat side effects. Launch and already dispatched Close requests are not automatically repeated. The timeout controls window discovery, close confirmation and availability polling. Check Activity → Warnings for details. A save prompt may remain open after a close timeout.
 
 ## Windows UI Automation
 
@@ -45,7 +57,11 @@ Run **background-apps.ps1** in Windows PowerShell from the repo after building. 
 
 The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No installer, signing, import/export or unrestricted node graph yet.
 
-The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images. ## Integration checks
+The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images.
+
+## Integration checks
+
+Run **npm run test:instances** with classic Notepad and Paint closed. The interactive test opens two disposable instances per application and tests selection, warning continuation, named references, restoration and closure. The background test also checks F6 picking and isolation between two identically titled Notepad windows.
 
 On an unlocked Windows desktop, run **npm run test:desktop**. Leave the mouse and keyboard alone during this opt-in test. It opens two temporary executable windows using standard and rich text fields, moves the pointer, exercises native recording and replay, then closes the fixtures. It verifies mouse positions, wheel delta, Unicode input, shortcut handling and release on drag cancellation. The renderer smoke test uses simulated events in a separate profile. Neither suite guarantees compatibility with third-party apps.
 

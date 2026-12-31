@@ -219,15 +219,15 @@ function decks() {
     .join("");
 }
 function tabs() {
-  return db.tab ? `<div class="tabs">${decks()}</div>` : "";
+  return `<div class="tabs"><div class="mini-grip" title="Drag to move Mini Deck">${I("grip-vertical", 18)}<span>Move</span></div><div class="deck-tabs">${db.tab ? decks() : ""}</div>${B(I("maximize-2", 15) + "<span>Dashboard</span>", toggleMini, "restore-dashboard", "Return to Dashboard (Esc)")}${B(I("x", 16), () => call("close"), "mini-close", "Close LumaFlow")}</div>`;
 }
 function sizeMini() {
   let d = D();
   call(
     "size",
     "mini",
-    d.cols * (d.size + d.gap) + 12,
-    d.rows * (d.size + d.gap) + 12 + (db.tab ? 36 : 0),
+    Math.max(210, d.cols * (d.size + d.gap) + 12),
+    d.rows * (d.size + d.gap) + 48,
     db.top,
     db.opacity / 100,
   );
@@ -235,11 +235,21 @@ function sizeMini() {
 function toggleMini() {
   mini = !mini;
   if (mini) sizeMini();
-  else call("size", "full");
+  else {
+    page = "Dashboard";
+    call("size", "full");
+  }
   render();
 }
+document.addEventListener("keydown", (e) => {
+  if (mini && e.key === "Escape" && !modal.open) {
+    e.preventDefault();
+    toggleMini();
+  }
+});
 document.oncontextmenu = (e) => {
   if (mini) {
+    e.preventDefault();
     toggleMini();
     return;
   }
@@ -428,6 +438,7 @@ const types = [
   "Minimize",
   "Maximize",
   "Restore",
+  "Close",
   "Click",
   "Keys",
   "Text",
@@ -436,6 +447,7 @@ const types = [
   "If minimized",
   "Scroll",
   "Drag",
+  "Find Window",
   ...Object.keys(webActions),
 ];
 const icon = (t) =>
@@ -448,6 +460,7 @@ const icon = (t) =>
           "minus",
           "square",
           "copy",
+          "square-x",
           "mouse-pointer",
           "keyboard",
           "type",
@@ -456,6 +469,7 @@ const icon = (t) =>
           "git-branch",
           "mouse",
           "move",
+          "search",
         ][types.indexOf(t)] || "play",
       );
 const cond = (s) => s.type.startsWith("If");
@@ -489,6 +503,14 @@ function editor() {
         `<div class="node ${selected === i ? "chosen" : ""}" draggable="true" data-drag="${i}">${B(
           icon(s.type) +
             esc(s.type) +
+            (s.bind ? " → " + esc(s.bind) : "") +
+            (s.rule?.ref
+              ? " · @" + esc(s.rule.ref)
+              : s.rule?.identity
+                ? " · HWND " + esc(s.rule.identity.handle)
+                : s.rule?.title
+                  ? " · " + esc(s.rule.title)
+                  : "") +
             (targetDescription(s) ? " · " + esc(targetDescription(s)) : "") +
             "　" +
             esc(s.type === "Drag" ? s.value.slice(0, 33) + "…" : s.value),
@@ -560,7 +582,7 @@ function step(s, type = "Wait") {
         },
         "browse",
       ) +
-      '<div id="extra"></div>',
+      '<div id="extra"></div><div id="window-editor"></div>',
     () => {
       let type = $("#kind").value,
         value = $("#val").value;
@@ -605,6 +627,11 @@ function step(s, type = "Wait") {
         for (let k of ["yes", "no"])
           if ($("#" + k).value !== "Continue")
             item[k] = { type: $("#" + k).value, value: $("#" + k + "v").value };
+      try {
+        if (!readOptions(item)) return;
+      } catch (e) {
+        return alert(e.message);
+      }
       if (!current.steps.length && type === "Web open")
         current.background = true;
       if (s) current.steps[current.steps.indexOf(s)] = item;
@@ -620,6 +647,10 @@ function step(s, type = "Wait") {
     $("#hint").textContent =
       webActions[t]?.[1] ||
       {
+        Close:
+          "Enter a process such as notepad. Ambiguous matches warn and continue. Save prompts stay open.",
+        "Find Window":
+          "Choose an application and save its matching window for subsequent steps.",
         Launch: "Choose an .exe or type notepad, calc, explorer or mspaint",
         Scroll: "x,y,wheel delta,direction — 500,300,-120,vertical",
         Drag: "Button and timed points — left:[[500,300,0],[600,300,400]]",
@@ -653,7 +684,7 @@ function step(s, type = "Wait") {
                     k,
                     [
                       "Continue",
-                      ...types.slice(0, 5),
+                      ...types.slice(0, 6),
                       "Wait",
                       "Web open",
                       "Web click",
@@ -669,6 +700,8 @@ function step(s, type = "Wait") {
           : webActions[t]?.[2]
             ? field(webActions[t][2], input("argument", v.argument))
             : "");
+    $("#window-editor").innerHTML = targetOptions(t, t === v.type ? v : {});
+    setupWindowEditor(t, v);
   }
   $("#kind").onchange = hints;
   hints();
@@ -695,7 +728,8 @@ function backgroundPlan(source) {
     function fail(reason) {
       throw Error("Step " + n + " · " + reason);
     }
-    if (step.type === "Wait") return;
+    if (step.recovery) validate(step.recovery, n);
+    if (step.type === "Wait" || step.type === "Find Window") return;
     if (isWeb(step.type) && !cond(step)) {
       fieldTarget = null;
       return;
@@ -719,6 +753,16 @@ function backgroundPlan(source) {
       if (!fieldTarget || fieldTarget.app !== step.app)
         fail("Record a click on the destination text field before Text.");
       step.selector = fieldTarget.selector;
+      if (
+        !step.rule ||
+        (step.rule.mode === "Unique" &&
+          !step.rule.title &&
+          !step.rule.pid &&
+          !step.rule.handle &&
+          !step.rule.path &&
+          !step.rule.kind)
+      )
+        step.rule = fieldTarget.rule;
       return;
     }
     fieldTarget = null;
@@ -754,8 +798,8 @@ function foreground(steps) {
   return steps.some(
     (s) =>
       inputStep(s.type) ||
-      ["Focus", "Launch", "Restore", "Maximize"].includes(s.type) ||
-      foreground([s.yes, s.no].filter(Boolean)),
+      ["Focus", "Launch", "Restore", "Maximize", "Close"].includes(s.type) ||
+      foreground([s.yes, s.no, s.recovery].filter(Boolean)),
   );
 }
 async function run(item) {
@@ -767,6 +811,7 @@ async function run(item) {
     background: !!item.background,
     index: 0,
     start: Date.now(),
+    warnings: [],
     output: [],
     steps: structuredClone(item.steps),
   });
@@ -781,18 +826,7 @@ async function run(item) {
       if (!job.paused) n -= t;
     }
   }
-  async function execute(s) {
-    if (!s) return;
-    await wait(0);
-    if (job.stop) throw Error("Stopped");
-    if (s.type === "Wait") return wait(Number(s.value));
-    if (job.background && s.skip) return;
-    let r = isWeb(s.type)
-      ? await call("web", s)
-      : await call(job.background ? "background" : "action", s);
-    if (s.type === "Web read" && job.output.length < 10) job.output.push(r);
-    if (cond(s)) await execute(r === "yes" ? s.yes : s.no);
-  }
+  const execute = createRunner(job, call, wait, askWindow);
   try {
     if (job.background) job.steps = backgroundPlan(job.steps);
     else if (foreground(job.steps)) {
@@ -806,6 +840,7 @@ async function run(item) {
       job.index++;
     }
     if (job.stop) result = "Stopped";
+    else if (job.warnings.length) result = "Completed with warnings";
   } catch (e) {
     result = job.stop
       ? "Stopped"
@@ -813,6 +848,7 @@ async function run(item) {
   }
   await call("busy", false);
   db.history.unshift({
+    warnings: job.warnings,
     output: job.output,
     name: item.name,
     time: new Date(job.start).toLocaleString(),
@@ -831,6 +867,7 @@ function stop() {
   if (rec) finish();
   if (active) {
     active.stop = true;
+    $(".window-question")?.close();
     call("cancel");
   }
 }
@@ -848,7 +885,7 @@ function activity() {
   }</div><div class="panel"><h3>Run history</h3>${db.history
     .map(
       (h) =>
-        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span>${esc(h.result)}</span>${h.output?.length ? B("Results", () => popup("Browser results", h.output.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${B(
+        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span>${esc(h.result)}</span>${h.warnings?.length ? B("Warnings", () => popup("Run warnings", h.warnings.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${h.output?.length ? B("Results", () => popup("Browser results", h.output.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${B(
           "Open",
           () => {
             let t = all().find((t) => t.id === h.id);
@@ -895,12 +932,21 @@ async function sendText() {
   const value = $("#literal").value;
   if (!session || paused || !value) return;
   if (!session.app) return alert("Click a target text field first.");
-  const action = { type: "Text", value, app: session.app };
+  const action = {
+    type: "Text",
+    value,
+    app: session.app,
+    rule: session.targetWindow ? recordedRule(session.targetWindow) : undefined,
+  };
   await pause();
   try {
-    await call("action", { type: "Focus", value: action.app });
+    await call("action", {
+      type: "Focus",
+      value: action.app,
+      window: session.targetWindow,
+    });
     if (rec !== session) return;
-    await call("action", action);
+    await call("action", { ...action, window: session.targetWindow });
     session.steps.push(action);
   } catch (e) {
     alert("Text was not recorded. " + e.message);
@@ -912,7 +958,7 @@ async function record(target) {
   if (active || rec) return;
   if (
     !confirm(
-      "Record clicks, drags, scrolling, navigation and common shortcuts across apps? Use Send text in the overlay for literal text. Avoid private windows. F8 pauses, F9 ends. Normal typing is omitted.",
+      "Record window titles, executable paths, clicks, drags, scrolling, navigation and common shortcuts across apps? Use Send text in the overlay for literal text. Avoid private windows. F8 pauses, F9 ends. Normal typing is omitted.",
     )
   )
     return;
@@ -991,6 +1037,7 @@ function handleEvent(event, x) {
       x.type === "Scroll" &&
       last?.type === "Scroll" &&
       JSON.stringify(last.selector) === JSON.stringify(x.selector) &&
+      (!x.window || x.window.handle === rec.handle) &&
       last.app === x.app &&
       gap <= 100
     ) {
@@ -1009,8 +1056,16 @@ function handleEvent(event, x) {
       }
     }
     rec.last = now;
-    if (rec.app !== x.app) {
-      rec.steps.push({ type: "Focus", value: x.app });
+    const window = x.window;
+    delete x.window;
+    if (window) {
+      x.rule = recordedRule(window);
+      rec.targetWindow = window;
+    }
+    if (rec.app !== x.app || (window && rec.handle !== window.handle)) {
+      rec.handle = window?.handle;
+      rec.targetWindow = window;
+      rec.steps.push({ type: "Focus", value: x.app, rule: x.rule });
       rec.app = x.app;
     }
     rec.steps.push(x);

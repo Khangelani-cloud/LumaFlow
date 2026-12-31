@@ -53,7 +53,54 @@
   nav("Dashboard");
   toggleMini();
   check($(".tabs"), "mini");
+  function checkGrip() {
+    check(
+      getComputedStyle($(".mini-close")).webkitAppRegion === "no-drag",
+      "Mini Deck close button",
+    );
+    const grip = $(".mini-grip");
+    check(
+      grip.getBoundingClientRect().width >= 36 &&
+        getComputedStyle(grip).webkitAppRegion === "drag",
+      "Mini Deck drag handle",
+    );
+    check(
+      getComputedStyle($(".restore-dashboard")).webkitAppRegion === "no-drag",
+      "dashboard clickable",
+    );
+  }
+  checkGrip();
+  const moved = await call("check-position", true);
+  pick(1);
+  check(
+    String(await call("check-position")) === String(moved),
+    "preserve position across deck changes",
+  );
+  pick(0);
+  const restore = $(".restore-dashboard");
+  check(restore && restore.getBoundingClientRect().width > 0, "visible exit");
+  restore.click();
+  check(!mini && $("header") && page === "Dashboard", "restore from mini");
+  db.tab = false;
   toggleMini();
+  checkGrip();
+  check(
+    String(await call("check-position")) === String(moved),
+    "preserve position after restore",
+  );
+  check(
+    !$(".deck-tabs button") && $(".restore-dashboard"),
+    "exit with hidden tabs",
+  );
+  $(".restore-dashboard").click();
+  check(!mini && $("header"), "restore without tabs");
+  toggleMini();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  check(!mini && $("header"), "Escape from mini");
+  db.tab = true;
+  toggleMini();
+  $(".tile").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+  check(!mini && $("header"), "right click from mini");
   rec = { steps: [], start: Date.now() };
   render();
   check($(".record"), "overlay");
@@ -149,6 +196,120 @@
     steps: [{ type: "Web click", value: "#example" }],
   });
   check(db.history[0].result.includes("Web open"), "missing web page");
+  step(null, "Close");
+  $("#val").value = "notepad";
+  click("Save");
+  check(current.steps.at(-1).type === "Close", "Close step saved");
+  check(
+    backgroundHint(current.steps).includes("Foreground"),
+    "background Close blocked",
+  );
+  step(null, "Find Window");
+  $("#val").value = "notepad";
+  $("#binding").value = "Report";
+  $("#winMatch").value = "Contains";
+  $("#winTitle").value = "Report";
+  $("#onFail").value = "Retry";
+  click("Save");
+  check(
+    current.steps.at(-1).rule.title === "Report" &&
+      current.steps.at(-1).failure === "Retry",
+    "find binding editor",
+  );
+  step(null, "Close");
+  $("#winMode").value = "Reference";
+  $("#winMode").onchange();
+  $("#winRef").value = "Report";
+  $("#winRef").oninput();
+  click("Save");
+  check(
+    current.steps.at(-1).rule.ref === "Report" &&
+      current.steps.at(-1).value === "notepad",
+    "reference editor",
+  );
+  const mock = {
+    app: "notepad",
+    pid: 5,
+    handle: 25,
+    started: "123",
+    kind: "editor",
+    active: true,
+  };
+  let attemptCount = 0,
+    actions = [];
+  const mockJob = { index: 0, warnings: [], output: [] };
+  const tryStep = createRunner(
+    mockJob,
+    async (op, s) => {
+      if (op === "windows") return ++attemptCount === 1 ? [] : [mock];
+      actions.push(s);
+    },
+    async () => {},
+    async () => null,
+  );
+  await tryStep({
+    type: "Find Window",
+    value: "notepad",
+    bind: "report",
+    failure: "Retry",
+    retries: 1,
+  });
+  await tryStep({
+    type: "Close",
+    value: "notepad",
+    rule: { mode: "Reference", ref: "report" },
+  });
+  check(
+    actions[0]?.window.handle === 25 && attemptCount === 3,
+    "retry and tracked close",
+  );
+  await tryStep({
+    type: "Close",
+    value: "notepad",
+    rule: { mode: "Reference", ref: "unknown" },
+    failure: "Recovery",
+    recovery: { type: "Minimize", value: "notepad" },
+  });
+  check(
+    actions[1]?.type === "Minimize" && mockJob.warnings.length === 1,
+    "recovery",
+  );
+  check(
+    chooseMatches([mock, { ...mock, handle: 26 }], { mode: "Newest" })
+      .length === 2,
+    "do not guess tied timestamps",
+  );
+  check(
+    chooseMatches([{ ...mock, started: "321" }], {
+      mode: "This session",
+      identity: mock,
+    }).length === 0,
+    "handle reuse",
+  );
+  let attempts = 0,
+    acted = [];
+  const both = [mock, { ...mock, handle: 26 }];
+  const branch = createRunner(
+    mockJob,
+    async (op, s) => {
+      if (op === "windows") return ++attempts === 1 ? [] : both;
+      acted.push(s.window.handle);
+    },
+    async () => {},
+    async (s, list) => list[1],
+  );
+  await branch({
+    type: "Close",
+    value: "notepad",
+    rule: { mode: "All matches" },
+    failure: "Wait until available",
+  });
+  check(acted.join() === "25,26", "wait then all matches");
+  await branch({ type: "Close", value: "notepad", multiple: "Ask" });
+  check(acted.join() === "25,26,26", "ask targets selected instance");
+  const prev = mockJob.warnings.length;
+  await branch({ type: "Close", value: "notepad", failure: "Skip" });
+  check(acted.length === 3 && mockJob.warnings.length === prev, "silent skip");
   console.log("Stop key:", stopKey);
   return "Passed: simulated recording, persistence, onboarding, deck, button, studio, native state, foreground guard, playback, activity, settings, mini";
 })();

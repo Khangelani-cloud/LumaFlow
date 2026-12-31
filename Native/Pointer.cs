@@ -15,18 +15,20 @@ partial class Native
     static readonly MouseProc callback = Mouse;
     static readonly List<int[]> trail = new();
     static string owner = "", button = "";
-    static uint start;
+    static uint start; static nint mouseRoot;
     static Task<ElementTarget> anchor;
     static readonly Queue<Task<string>> pending = new();
     static async Task<string> SerializeEvent(string type, string value, string app, int duration, Task<ElementTarget> probe)
     {
+        var root = type == "Keys" ? GetForegroundWindow() : type == "Scroll" ? GetAncestor(WindowFromPoint(Cursor.Position), 2) : mouseRoot;
+        var window = Task.Run(() => RecordedWindow(root));
         ElementTarget selector = null;
         if (probe != null)
         {
             try { selector = await probe.WaitAsync(TimeSpan.FromMilliseconds(600)); }
             catch (TimeoutException) { }
         }
-        return JsonSerializer.Serialize(new { type, value, app, duration, selector });
+        return JsonSerializer.Serialize(new { type, value, app, duration, selector, window = await window });
     }
     static void Emit(string type, string value, string app, int duration = 0, Task<ElementTarget> probe = null) =>
         pending.Enqueue(SerializeEvent(type, value, app, duration, probe));
@@ -44,7 +46,7 @@ partial class Native
                 case 0x201:
                 case 0x204:
                 case 0x207:
-                    owner = Owner(WindowFromPoint(p)); trail.Clear();
+                    mouseRoot = GetAncestor(WindowFromPoint(p), 2); owner = Owner(mouseRoot); trail.Clear();
                     if (!Allowed(owner)) break;
                     anchor = Locate(p);
                     button = msg == 0x201 ? "left" : msg == 0x204 ? "right" : "middle";
@@ -74,6 +76,7 @@ partial class Native
 
     static void CheckPoint(Point p, string target)
     {
+        if (bound != null && GetAncestor(WindowFromPoint(p), 2) != (nint)bound.handle) throw new Exception("Recorded window is covered");
         if (!Screen.AllScreens.Any(s => s.Bounds.Contains(p)) || !Owner(WindowFromPoint(p)).Equals(target, StringComparison.OrdinalIgnoreCase))
             throw new Exception("Pointer target moved or covered");
     }

@@ -221,12 +221,71 @@ section > .bar {
 }
 .mini .grid {
   flex: 1;
+  overflow: auto;
+  min-height: 0;
 }
 .mini .tile {
   font-size: 12px;
   gap: 4px;
 }
+.mini-grip {
+  -webkit-app-region: drag;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 10px;
+  color: #dedede;
+  background: #292929;
+  border: 1px solid #474747;
+  border-radius: 4px;
+  cursor: move;
+  font-size: 13px;
+}
+.mini-grip > * {
+  pointer-events: none;
+}
+@media (max-width: 460px) {
+  .mini-grip span {
+    display: none;
+  }
+}
+.deck-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+}
+.deck-tabs button {
+  min-width: max-content;
+}
+.tabs .restore-dashboard {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  background: #123b5e;
+  border-color: #185582;
+}
+.tabs .mini-close {
+  flex: 0 0 32px;
+  height: 30px;
+}
+.tabs .mini-close:hover {
+  background: #b32736;
+  border-color: #d83242;
+}
+.tabs .restore-dashboard:hover {
+  background: #165780;
+}
+@media (max-width: 340px) {
+  .restore-dashboard span {
+    display: none;
+  }
+}
 .tabs {
+  flex: none;
   gap: 4px;
   padding-bottom: 5px;
 }
@@ -430,4 +489,47 @@ aside {
   background: #102c42;
   color: #bde4ff;
   font-size: 13px;
+}
+#winOptions,
+.failure {
+  border: 1px solid #474747;
+  border-radius: 6px;
+  padding: 10px;
+  margin: 12px 0;
+  min-width: 0;
+}
+#preview {
+  max-height: 145px;
+  overflow: auto;
+  color: #bbb;
+}
+#preview button,
+.window-question button {
+  width: 100%;
+  margin: 3px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#winOptions p {
+  font-size: 13px;
+}
+#winOptions label span,
+.failure label span {
+  min-width: 85px;
+}
+#winOptions label input,
+.failure label input {
+  flex: 1;
+}
+summary {
+  cursor: pointer;
+  color: #67bcff;
+}
+dialog {
+  max-height: 90vh;
+}
+dialog footer {
+  position: sticky;
+  bottom: 0;
+  background: #222;
 }

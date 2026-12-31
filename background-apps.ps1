@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms
 Add-Type 'using System;using System.Runtime.InteropServices; public class BackgroundTest {
  [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
  [DllImport("user32",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h,int m,IntPtr w,System.Text.StringBuilder b);
  [DllImport("user32",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h,int m,IntPtr w,IntPtr l);
 }'
@@ -34,7 +35,18 @@ try{
    $bounds=$info.BoundingRectangle
    $x=[int]($bounds.Left+$bounds.Width/2)
    $y=[int]($bounds.Top+$bounds.Height/2)
-   & $exe Focus $name $name
+   $second=$null
+   if($name -eq 'notepad'){
+    $second=Start-Process "$env:windir\System32\notepad.exe" -PassThru
+    [void]$second.WaitForInputIdle(4000)
+    Start-Sleep -Milliseconds 400
+    $second.Refresh()
+    $other=[Windows.Automation.AutomationElement]::FromHandle($second.MainWindowHandle)
+    $untouched=[IntPtr]$other.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition).Current.NativeWindowHandle
+    if(!$untouched -or $untouched -eq $edit){throw 'No second editor'}
+   }
+   $win=(@{app=$name;pid=$p.Id}|ConvertTo-Json -Compress| & $exe Windows |ConvertFrom-Json)[0]
+   (@{window=$win;value=$name}|ConvertTo-Json -Compress)|& $exe Focus --stdin $name
    if($LASTEXITCODE){throw 'Cannot focus fixture'}
    $r=New-Object Diagnostics.Process
    $r.StartInfo.FileName=$exe
@@ -46,7 +58,7 @@ try{
    [void]$r.Start()
    try{
     Start-Sleep -Milliseconds 450
-    & $exe Click "$x,$y,left" $name
+    (@{window=$win;value="$x,$y,left"}|ConvertTo-Json -Compress)|& $exe Click --stdin $name
     if($name -eq 'charmap'){
      $bx=[int]($advanced.BoundingRectangle.Left+8)
      $by=[int]($advanced.BoundingRectangle.Top+10)
@@ -56,12 +68,37 @@ try{
     if(!$r.WaitForExit(3000)){throw 'Recorder timed out'}
     $request=$r.StandardOutput.ReadLine()|ConvertFrom-Json
     if(!$request.selector -or $request.app -ne $name){throw 'Control not captured'}
+    if($request.window.pid -ne $p.Id){throw 'Recorded wrong instance'}
+    if($second -and !$request.window.duplicate){throw 'Duplicate titles not detected'}
     $request.value='LF-test'
     if($name -eq 'charmap'){
      $toggle=$r.StandardOutput.ReadLine()|ConvertFrom-Json
      if($toggle.selector.Id -ne '119' -or [BackgroundTest]::SendMessageW($button,0xF0,[IntPtr]::Zero,[IntPtr]::Zero) -eq $state){throw 'Checkbox was not toggled during recording'}
     }
    }finally{if(!$r.HasExited){$r.Kill()}}
+   if($second){
+    $picker=New-Object Diagnostics.Process
+    $picker.StartInfo.FileName=$exe
+    $picker.StartInfo.Arguments='Pick'
+    $picker.StartInfo.UseShellExecute=$false
+    $picker.StartInfo.CreateNoWindow=$true
+    $picker.StartInfo.RedirectStandardOutput=$true
+    [void]$picker.Start()
+    try{
+     for($i=0;$i -lt 50;$i++){
+      $picker.Refresh()
+      if($picker.MainWindowHandle -and [BackgroundTest]::GetForegroundWindow() -eq $picker.MainWindowHandle){break}
+      Start-Sleep -Milliseconds 100
+     }
+     if(!$picker.MainWindowHandle -or [BackgroundTest]::GetForegroundWindow() -ne $picker.MainWindowHandle){throw 'Picker banner unavailable'}
+     try{[BackgroundTest]::keybd_event(117,0,0,0);Start-Sleep -Milliseconds 120}
+     finally{[BackgroundTest]::keybd_event(117,0,2,0)}
+     if(!$picker.WaitForExit(3000)){throw 'Picker did not return'}
+     $picked=$picker.StandardOutput.ReadLine()|ConvertFrom-Json
+     if($picked.pid -ne $p.Id -or !$picked.duplicate){throw 'Picker selected wrong duplicate'}
+     Write-Output 'PASS visual picker selects the intended Notepad instance'
+    }finally{if(!$picker.HasExited){$picker.Kill()}}
+   }
    $log=Join-Path $folder "$name.log"
    $front=Start-Process $fixture -ArgumentList "30 editor `"$log`"" -PassThru
    [void]$front.WaitForInputIdle(3000)
@@ -110,7 +147,8 @@ try{
     ($request|ConvertTo-Json -Compress)| & $exe Background:Scroll --stdin $name
     if($LASTEXITCODE -or $line -eq [BackgroundTest]::SendMessageW($edit,0xCE,[IntPtr]::Zero,[IntPtr]::Zero).ToInt32()){throw "Notepad did not scroll"}
     if([BackgroundTest]::GetForegroundWindow() -ne $front.MainWindowHandle -or [Windows.Forms.Cursor]::Position -ne $pos){throw 'Scroll changed focus or pointer'}
-    Write-Output 'PASS Notepad background scroll'
+    if([BackgroundTest]::SendMessageW($untouched,14,[IntPtr]::Zero,[IntPtr]::Zero).ToInt32() -ne 0){throw 'Wrong instance was edited'}
+    Write-Output 'PASS Notepad background scroll, identical-title second editor untouched'
     # Only close the disposable document automatically when it still contains exactly our test data.
     $testContent=New-Object Text.StringBuilder 3000
     [void][BackgroundTest]::SendMessageW($edit,13,[IntPtr]3000,$testContent)
@@ -121,6 +159,7 @@ try{
    }
   }finally{
    if($front -and !$front.HasExited){[void]$front.CloseMainWindow();[void]$front.WaitForExit(1500)}
+   if($second -and !$second.HasExited){[void]$second.CloseMainWindow()}
    if(!$p.HasExited){[void]$p.CloseMainWindow()}
   }
  }

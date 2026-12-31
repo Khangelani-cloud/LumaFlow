@@ -11,7 +11,12 @@ partial class Native
     [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
     [DllImport("user32")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
-    static string Front() => Owner(GetForegroundWindow());
+    static string Front()
+    {
+        var handle = GetForegroundWindow();
+        if (bound != null && handle != (nint)bound.handle) return "";
+        return Owner(handle);
+    }
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
     static string Owner(IntPtr h)
     {
@@ -90,6 +95,9 @@ partial class Native
         try
         {
             var op = args[0]; if (op == "record") { Record(int.Parse(args[1])); return 0; }
+            if (op == "Pick") { PickWindow(); return 0; }
+            if (op == "Windows") { var q = JsonSerializer.Deserialize<Query>(Console.ReadLine()!.TrimStart('\uFEFF')); Console.WriteLine(JsonSerializer.Serialize(Windows(q))); return 0; }
+            int timeout = 3000;
             ElementTarget selector = null;
             string value = args[1], target = args[2];
             if (value == "--stdin")
@@ -97,7 +105,17 @@ partial class Native
                 using var input = JsonDocument.Parse(Console.ReadLine()!.TrimStart('\uFEFF'));
                 var payload = input.RootElement;
                 if (payload.ValueKind == JsonValueKind.String) value = payload.GetString();
-                else { value = payload.GetProperty("value").GetString(); selector = payload.GetProperty("selector").Deserialize<ElementTarget>(); }
+                else
+                {
+                    value = payload.GetProperty("value").GetString(); if (payload.TryGetProperty("selector", out var element)) selector = element.Deserialize<ElementTarget>();
+                    if (payload.TryGetProperty("window", out var win) && win.ValueKind == JsonValueKind.Object)
+                    {
+                        bound = win.Deserialize<WindowInfo>(); Verify(bound);
+                        string app = op.StartsWith("Background:") || op is "Click" or "Text" or "Keys" or "Drag" or "Scroll" ? target : value;
+                        if (!bound.app.Equals(app, StringComparison.OrdinalIgnoreCase)) throw new Exception("Selected application changed.");
+                    }
+                    if (payload.TryGetProperty("timeout", out var ms)) timeout = Math.Clamp(ms.GetInt32(), 200, 60000);
+                }
                 if (op == "Drag") Task.Run(() => { Console.ReadLine(); cancelled = true; });
             }
             if (op.StartsWith("Background:", StringComparison.Ordinal))
@@ -113,8 +131,20 @@ partial class Native
                 else PlayText(value, target);
                 return 0;
             }
-            using var proc = Process.GetProcessesByName(value).FirstOrDefault(p => p.MainWindowHandle != 0);
-            var h = proc?.MainWindowHandle ?? 0;
+            if (op == "Close")
+            {
+                var name = value.Trim();
+                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+                if (!Allowed(name) || name.Equals("LumaFlow", StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Choose another application to close.");
+                var windows = bound == null ? Windows(new Query(name)) : new List<WindowInfo> { bound };
+                if (windows.Count != 1) throw new Exception($"Close needs one visible {name} window. Found {windows.Count}.");
+                CloseWindow(windows[0], timeout);
+                return 0;
+            }
+            var candidates = bound != null ? new List<WindowInfo> { bound } : Windows(new Query(value));
+            if (candidates.Count > 1 && op != "If open" && op != "If minimized") throw new Exception("More than one matching window.");
+            nint h = candidates.Count == 0 ? 0 : Verify(candidates[0]);
             if (op == "If open" || op == "If minimized") { Console.WriteLine(h != 0 && (op == "If open" || IsIconic(h)) ? "yes" : "no"); return 0; }
             if (h == 0) throw new Exception("Window unavailable: " + value);
             if (op == "Focus")

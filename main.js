@@ -12,6 +12,8 @@ const { spawn, execFile } = require("child_process"),
   path = require("path"),
   fs = require("fs");
 const test = process.argv.includes("--check");
+const instanceTest = test && process.argv.includes("--instances");
+const testPids = new Set();
 if (test)
   app.setPath(
     "userData",
@@ -56,7 +58,9 @@ function end() {
   g.unregister("F8");
   g.unregister("F9");
 }
+let miniBounds;
 function resize(m, width, height, top = true, opacity = 1) {
+  if (mode === "mini") miniBounds = w.getBounds();
   if (mode === "full" && m !== "full") {
     bounds = w.getNormalBounds();
     max = w.isMaximized();
@@ -68,19 +72,34 @@ function resize(m, width, height, top = true, opacity = 1) {
     if (bounds) w.setBounds(bounds);
     if (max) w.maximize();
   } else {
-    let a = screen.getDisplayMatching(w.getBounds()).workArea;
+    const last = m === "mini" ? miniBounds : null;
+    const a = screen.getDisplayMatching(last || w.getBounds()).workArea;
     width = Math.min(width, a.width);
+    height = Math.min(height, a.height);
     w.setBounds({
-      x: a.x + Math.floor((a.width - width) / 2),
-      y: a.y + 16,
+      x: Math.max(
+        a.x,
+        Math.min(
+          last?.x ?? a.x + Math.floor((a.width - width) / 2),
+          a.x + a.width - width,
+        ),
+      ),
+      y: Math.max(a.y, Math.min(last?.y ?? a.y + 16, a.y + a.height - height)),
       width,
-      height: Math.min(height, a.height),
+      height,
     });
   }
   mode = m;
 }
 ipcMain.handle("control", async (e, op, ...a) => {
   switch (op) {
+    case "check-position":
+      if (!test) return;
+      if (a[0]) {
+        const area = screen.getDisplayMatching(w.getBounds()).workArea;
+        w.setPosition(area.x + 20, area.y + 60);
+      }
+      return w.getPosition();
     case "snapshot":
       if (test)
         fs.writeFileSync(
@@ -183,6 +202,32 @@ ipcMain.handle("control", async (e, op, ...a) => {
         }
       return failed;
     }
+    case "windows":
+    case "pick-window": {
+      const pick = op === "pick-window";
+      if (pick) w.hide();
+      try {
+        return await new Promise((resolve, reject) => {
+          const child = execFile(
+            native,
+            [pick ? "Pick" : "Windows"],
+            { windowsHide: true, timeout: pick ? 23000 : 6000 },
+            (err, out, msg) => {
+              if (err) return reject(Error(msg || "Could not inspect windows"));
+              try {
+                resolve(JSON.parse(out));
+              } catch (e) {
+                reject(e);
+              }
+            },
+          );
+          child.stdin.on("error", () => {});
+          child.stdin.end(JSON.stringify(a[0] || {}) + "\n");
+        });
+      } finally {
+        if (pick && !w.isDestroyed()) w.show();
+      }
+    }
     case "pick":
       return (
         await dialog.showOpenDialog(w, {
@@ -193,6 +238,8 @@ ipcMain.handle("control", async (e, op, ...a) => {
     case "background":
     case "action": {
       let { type, value = "", app: target = "" } = a[0];
+      if (instanceTest && type === "Close" && !testPids.has(a[0].window?.pid))
+        throw Error("Refusing to close a non-test window");
       const background = op === "background";
       const query = ["If open", "If minimized"].includes(type);
       if (
@@ -203,7 +250,7 @@ ipcMain.handle("control", async (e, op, ...a) => {
         throw Error("Unsupported background step");
       if (type === "Launch") {
         if (
-          test ||
+          (test && !(instanceTest && ["notepad", "mspaint"].includes(value))) ||
           !(
             /^(notepad|calc|mspaint|explorer|charmap|taskmgr|snippingtool|osk|magnify|winver|msinfo32|control|mstsc)(\.exe)?$/i.test(
               value,
@@ -217,7 +264,8 @@ ipcMain.handle("control", async (e, op, ...a) => {
           child.once("error", no);
           child.once("spawn", () => {
             child.unref();
-            ok();
+            if (instanceTest) testPids.add(child.pid);
+            ok(child.pid);
           });
         });
       }
@@ -234,6 +282,7 @@ ipcMain.handle("control", async (e, op, ...a) => {
           "Maximize",
           "Minimize",
           "Restore",
+          "Close",
         ].includes(type)
       )
         throw Error("Invalid action");
@@ -245,7 +294,15 @@ ipcMain.handle("control", async (e, op, ...a) => {
             "--stdin",
             target,
           ],
-          { windowsHide: true, timeout: type === "Drag" ? 0 : 8000 },
+          {
+            windowsHide: true,
+            timeout:
+              type === "Drag"
+                ? 0
+                : type === "Close"
+                  ? Math.max(8000, (a[0].timeout || 3000) + 2000)
+                  : 8000,
+          },
           (err, out, msg) => {
             if (dragging === child) dragging = null;
             err ? no(Error(msg || "Action failed")) : ok(out.trim());
@@ -253,9 +310,12 @@ ipcMain.handle("control", async (e, op, ...a) => {
         );
         child.stdin.on("error", () => {});
         child.stdin.write(
-          JSON.stringify(
-            a[0].selector ? { value, selector: a[0].selector } : value,
-          ) + "\n",
+          JSON.stringify({
+            value,
+            selector: a[0].selector,
+            window: a[0].window,
+            timeout: a[0].timeout,
+          }) + "\n",
         );
         if (type === "Drag") dragging = child;
         else child.stdin.end();
@@ -318,6 +378,12 @@ app.whenReady().then(async () => {
         console.log(
           await w.webContents.executeJavaScript(
             fs.readFileSync("web-check.js", "utf8"),
+          ),
+        );
+      if (instanceTest)
+        console.log(
+          await w.webContents.executeJavaScript(
+            fs.readFileSync("instance-check.js", "utf8"),
           ),
         );
       app.exit(0);

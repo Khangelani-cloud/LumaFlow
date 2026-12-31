@@ -6,6 +6,7 @@
     "build": "dotnet build Native -c Release",
     "start": "npm run build && electron .",
     "test:web": "npm run build && electron . --check --live-web",
+    "test:instances": "npm run build && electron . --check --instances",
     "test:desktop": "npm run build && node cross-test.js",
     "test": "npm run build && electron . --check"
   },

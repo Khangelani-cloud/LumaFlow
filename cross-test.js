@@ -44,6 +44,10 @@ async function test() {
     apps.push(child);
     for (let n = 0; n < 40 && !fs.existsSync(log); n++) await wait(100);
     assert(fs.existsSync(log), "Window did not open");
+    if (process.argv.includes("--close-only")) {
+      await verifyClose(name, log, child);
+      continue;
+    }
     if (!i) {
       recorder = spawn(native, ["record", String(process.pid)]);
       recorder.stderr.pipe(process.stderr);
@@ -70,6 +74,7 @@ async function test() {
       name,
     );
   }
+  if (process.argv.includes("--close-only")) return;
   await wait(250);
   recorder.kill();
   for (const name of names) {
@@ -124,8 +129,31 @@ async function test() {
       fs.readFileSync(log, "utf8").trim().endsWith("up 40"),
       "cancel must release mouse",
     );
-    console.log("Literal Unicode, Ctrl+A and cancellation verified");
+    await verifyClose(name, log, apps[names.indexOf(name)]);
+    console.log(
+      "Literal Unicode, Ctrl+A, cancellation and normal close verified",
+    );
   }
+}
+async function verifyClose(name, log, original) {
+  const twinLog = log + ".second";
+  const twin = spawn(path.join(dir, name + ".exe"), ["50", "editor", twinLog]);
+  apps.push(twin);
+  try {
+    for (let i = 0; i < 40 && !fs.existsSync(twinLog); i++) await wait(100);
+    assert(fs.existsSync(twinLog));
+    assert.throws(
+      () => execFileSync(native, ["Close", name, ""], { stdio: "pipe" }),
+      /Found 2/,
+    );
+    assert.equal(twin.exitCode, null);
+  } finally {
+    twin.kill();
+    await wait(300);
+  }
+  await action("Close", name + ".exe", "");
+  assert.equal(original.exitCode, 0, "normal window close");
+  console.log(name, "duplicate blocked and single window closed");
 }
 test()
   .catch((e) => {

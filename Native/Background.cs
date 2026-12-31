@@ -42,7 +42,7 @@ partial class Native
         var windows = new List<nint>();
         EnumWindows((h, _) =>
         {
-            if (IsWindowVisible(h) && Owner(h).Equals(app, StringComparison.OrdinalIgnoreCase)) windows.Add(h);
+            if ((bound == null || h == (nint)bound.handle) && IsWindowVisible(h) && Owner(h).Equals(app, StringComparison.OrdinalIgnoreCase)) windows.Add(h);
             return true;
         }, 0);
         var matches = windows.Where(h => AutomationElement.FromHandle(h).Current.ClassName == selector.WindowClass).Take(2).ToList();
