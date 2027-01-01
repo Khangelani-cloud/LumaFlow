@@ -60,7 +60,7 @@ Run **background-apps.ps1** in Windows PowerShell from the repo after building. 
 
 ## Keyboard shortcuts
 
-Choose **Keys** in Studio. Click **Press keys to record shortcut**, press one combination, then choose the target process or pick its window. Click the field again to replace the shortcut. The field accepts letters, digits, Space, navigation and editing keys, and F1–F16 with Ctrl, Alt or Shift. F12 is reserved for Stop. Windows and globally registered shortcuts can intercept key presses during capture. Use **Enter SendKeys syntax manually** for those shortcuts or existing sequences.
+Choose **Keys** in Studio. Click **Press keys to record shortcut**, press one combination, then choose the target process or pick its window. Click the field again to replace the shortcut. The field accepts letters, digits, backtick, Space, navigation and editing keys, and F1–F16 with Ctrl, Alt or Shift. F12 is reserved for Stop. Windows and globally registered shortcuts can intercept key presses during capture. Use **Enter SendKeys syntax manually** for those shortcuts or existing sequences.
 
 Foreground playback uses Windows SendKeys. Background playback sends a direct command to the selected window, one shortcut per step. It supports the following targets.
 

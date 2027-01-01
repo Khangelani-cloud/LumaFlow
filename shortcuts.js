@@ -17,7 +17,7 @@ const namedKeys = {
 };
 const functionKey = /^F(?:[1-9]|1[0-6])$/;
 function shortcutLabel(value) {
-  const parts = /^([+^%]*)([a-z0-9 ]|\{[A-Z0-9]+\})$/.exec(value);
+  const parts = /^([+^%]*)([a-z0-9` ]|\{[A-Z0-9]+\})$/.exec(value);
   if (!parts || new Set(parts[1]).size !== parts[1].length) return "";
   const [, mods, key] = parts;
   const code = key.slice(1, -1);
@@ -59,13 +59,20 @@ function shortcutEditor(value) {
     e.stopPropagation();
     if (e.repeat || ["Control", "Alt", "Shift"].includes(e.key)) return;
     const name = namedKeys[e.key] || (functionKey.test(e.key) && e.key);
-    const key = name
-      ? "{" + name + "}"
-      : /^[a-zA-Z0-9 ]$/.test(e.key)
-        ? e.key.toLowerCase()
-        : /^Digit\d$/.test(e.code)
-          ? e.code.at(-1)
-          : "";
+    // Some layouts report a dead key, and Shift + Backquote reports a tilde.
+    // SendKeys treats a literal tilde as Enter, so store Shift and the base key.
+    const key =
+      e.key === "`" ||
+      (e.code === "Backquote" &&
+        (e.key === "Dead" || (e.key === "~" && e.shiftKey)))
+        ? "`"
+        : name
+          ? "{" + name + "}"
+          : /^[a-zA-Z0-9 ]$/.test(e.key)
+            ? e.key.toLowerCase()
+            : /^Digit\d$/.test(e.code)
+              ? e.code.at(-1)
+              : "";
     if (
       !key ||
       e.metaKey ||
@@ -73,7 +80,7 @@ function shortcutEditor(value) {
       e.getModifierState("AltGraph")
     ) {
       $("#hint").textContent =
-        "Shortcut unavailable. Try a letter, number, navigation or function key.";
+        "Shortcut unavailable. Try a letter, number, backtick, navigation or function key.";
       return;
     }
     value.value =

@@ -8,11 +8,12 @@ partial class Native
     record Shortcut(bool Ctrl, bool Alt, bool Shift, string Key)
     {
         public string ObsKey => Key switch {
+            "`" => "ASCIITILDE", // Windows VK_OEM_3 in OBS
             "ESC" => "ESCAPE", "PGUP" => "PAGEUP", "PGDN" => "PAGEDOWN", " " => "SPACE", _ => Key
         };
         public static Shortcut Parse(string value)
         {
-            var match = Regex.Match(value, @"\A([+^%]{0,3})([a-z0-9 ]|\{(?:F(?:[1-9]|1[0-6])|ENTER|TAB|ESC|BACKSPACE|DELETE|INSERT|HOME|END|PGUP|PGDN|LEFT|RIGHT|UP|DOWN)\})\z");
+            var match = Regex.Match(value, @"\A([+^%]{0,3})([a-z0-9` ]|\{(?:F(?:[1-9]|1[0-6])|ENTER|TAB|ESC|BACKSPACE|DELETE|INSERT|HOME|END|PGUP|PGDN|LEFT|RIGHT|UP|DOWN)\})\z");
             string mods = match.Groups[1].Value;
             if (!match.Success || mods.Distinct().Count() != mods.Length)
                 throw new Exception("Use one recorded shortcut per background Keys step.");

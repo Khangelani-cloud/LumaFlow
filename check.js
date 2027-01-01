@@ -206,6 +206,28 @@
     }),
   );
   check($("#val").value === "{F5}", "replace shortcut");
+  for (const [key, modifiers, expected] of [
+    ["~", { shiftKey: true }, "+`"],
+    ["Dead", { ctrlKey: true }, "^`"],
+    ["`", {}, "`"],
+  ]) {
+    $("#shortcut").dispatchEvent(
+      new KeyboardEvent("keydown", { key, code: "Backquote", ...modifiers }),
+    );
+    check(
+      $("#val").value === expected &&
+        $("#shortcut").value === shortcutLabel(expected),
+      "capture backtick",
+    );
+  }
+  click("Save");
+  const backtick = current.steps.at(-1);
+  check(backgroundPlan([backtick])[0].value === "`", "background backtick");
+  step(backtick);
+  check(
+    $("#shortcut").value === "`" && !$("#manualKeys").checked,
+    "reopen backtick",
+  );
   click("Cancel");
   current.steps.pop();
   const keysPlan = backgroundPlan([
