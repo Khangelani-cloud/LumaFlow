@@ -47,8 +47,9 @@ const db = JSON.parse(localStorage.luma || "null") || {
   top: true,
   opacity: 100,
   advanced: false,
-  history: [],
 };
+// Activity (including browser results) belongs only to this running window.
+const runHistory = [];
 let stopKey = "F12";
 let page = db.ready ? "Dashboard" : "Welcome",
   advanced = db.advanced,
@@ -66,6 +67,11 @@ let page = db.ready ? "Dashboard" : "Welcome",
 const D = () => db.decks[db.index],
   all = () => db.decks.flatMap((d) => d.items);
 const save = () => (localStorage.luma = JSON.stringify(db));
+// Remove history written by earlier releases without changing saved workflows.
+if (Object.hasOwn(db, "history")) {
+  delete db.history;
+  save();
+}
 function seed() {
   D().items.push(
     sample("Open notes", 10, "notepad"),
@@ -962,7 +968,7 @@ async function run(item) {
       : "Step " + (job.index + 1) + " · " + e.message;
   }
   await call("busy", false);
-  db.history.unshift({
+  runHistory.unshift({
     warnings: job.warnings,
     output: job.output,
     name: item.name,
@@ -971,10 +977,9 @@ async function run(item) {
     id: item.id,
     duration: Math.ceil((Date.now() - job.start) / 1000),
   });
-  db.history.length = Math.min(100, db.history.length);
+  runHistory.length = Math.min(100, runHistory.length);
   active = null;
 
-  save();
   render();
   toast(item.name + " · " + result, resultTone(result));
 }
@@ -997,7 +1002,7 @@ function activity() {
           },
         )}${B("Stop", stop)}</div>`
       : "No active workflows"
-  }</div><div class="panel"><h3>Run history</h3>${db.history
+  }</div><div class="panel"><h3>Run history · This session</h3>${runHistory.length ? "" : "<p>No recent runs to show.</p>"}${runHistory
     .map(
       (h) =>
         `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span class="result ${resultTone(h.result)}">${esc(h.result)}</span>${h.warnings?.length ? B("Warnings", () => popup("Run warnings", h.warnings.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${h.output?.length ? B("Results", () => popup("Browser results", h.output.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${B(
@@ -1134,11 +1139,11 @@ function settings() {
           save();
         },
       )}">`,
-    )}</div><div class="panel"><h3>${I("video")} OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}</div><div class="panel"><h3>${I("shield-check")} Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
+    )}</div><div class="panel"><h3>${I("video")} OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}</div><div class="panel"><h3>${I("shield-check")} Privacy</h3><p>Activity clears when you close LumaFlow. Workflows stay saved on this PC. Avoid secrets in text steps.</p>${B(
       "Clear run history",
       () => {
-        db.history = [];
-        done();
+        runHistory.length = 0;
+        toast("Run history cleared");
       },
     )}</div></div></section>`;
 }

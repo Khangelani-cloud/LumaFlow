@@ -9,6 +9,12 @@ Choose one executable from the [latest GitHub release](https://github.com/Khange
 
 Both include Electron and the .NET runtime. Browser workflows also need Microsoft Edge. These early builds are unsigned. Check the file with `Get-FileHash .\LumaFlow-*.exe -Algorithm SHA256` in PowerShell and compare the result with the release checksums.
 
+## Activity
+
+Activity shows the last 100 runs in the current session. Closing LumaFlow clears run history, warnings and browser results. Minimizing the window or switching to Mini Deck keeps the session open. To clear the list sooner, choose **Settings → Privacy → Clear run history**.
+
+On first launch, this version removes history saved by older versions from the app profile. Decks, workflows and preferences are preserved.
+
 ## Updates
 
 Starting with v0.1.1, LumaFlow checks GitHub for a newer stable release shortly after launch and every six hours. Under **Settings → Updates**, turn off automatic checks or choose **Check for updates** at any time. Development builds and smoke tests skip online checks.
@@ -65,7 +71,7 @@ Requires installed Microsoft Edge. In Dashboard choose **Add → Start with → 
 - **Web open** navigates the shared page to an HTTP or HTTPS URL. Each workflow run starts signed out. Subsequent steps share session state until the run ends or is stopped.
 - **Web click**, **Web fill**, **Web press** and **Web select** interact with a single matching element. Supply the field text, a key such as Enter, or a dropdown option's visible label.
 - **Web wait** waits up to 10 seconds for visibility. **If web visible** checks immediately. **Web scroll** brings the target into view.
-- **Web read** records visible text in Activity, up to 1,000 characters per result and 10 results per run. Results and workflow values are local plaintext. Do not enter credentials or sensitive information. Clear run history in Settings.
+- **Web read** records visible text in Activity, up to 1,000 characters per result and 10 results per run. Results clear with Activity when LumaFlow closes. Avoid credentials or sensitive information in workflows.
 - Targets accept CSS such as `#searchInput`, or exact matches such as `text:Next`, `label:Name` and `placeholder:Search`. Multiple matches can cause errors.
 - Add browser steps in Studio. Desktop recording does not translate clicks into web selectors. No existing browser tabs, stored passwords or cookies are imported. Popups and dialogs are dismissed. Use same-tab sites. Login challenges, downloads, new tabs and iframe contents are unsupported. Actions on a live website can have lasting effects even if the browser is stopped.
 
@@ -105,7 +111,7 @@ This integration targets the English **Transition** button in Windows OBS Studio
 
 ## Limits
 
-The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No signing, import/export or unrestricted node graph yet.
+The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps and explicit text stay in plaintext in Electron profile local storage. No cloud sync. No signing, import/export or unrestricted node graph yet.
 
 The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images.
 

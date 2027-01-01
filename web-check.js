@@ -4,7 +4,7 @@
   }
   async function verify(name, steps, expected) {
     await run({ name, background: true, steps });
-    const h = db.history[0];
+    const h = runHistory[0];
     if (h.result !== "Completed" || !expected.test(h.output.join(" ")))
       throw Error(name + " " + h.result + " " + JSON.stringify(h.output));
     return name + " passed";
@@ -84,7 +84,7 @@
   await new Promise((r) => setTimeout(r, 200));
   stop();
   await pending;
-  if (db.history[0].result !== "Stopped") throw Error("Failed cancellation");
+  if (runHistory[0].result !== "Stopped") throw Error("Failed cancellation");
   results.push("Stop passed");
   return results.join(", ");
 })();

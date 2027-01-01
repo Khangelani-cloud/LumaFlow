@@ -70,7 +70,7 @@
         name: "ambiguity",
         steps: [action("Close"), action("Minimize", { pid: second.pid })],
       });
-      const history = db.history[0];
+      const history = runHistory[0];
       check(
         history.result === "Completed with warnings" &&
           history.warnings.length === 1,

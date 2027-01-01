@@ -59,14 +59,27 @@
   }
   check(blocked, "foreground guard");
   await run({ name: "Test", steps: [a] });
-  check(db.history[0].result === "Completed", "playback");
+  check(runHistory[0].result === "Completed", "playback");
   nav("Activity");
   check($(".log"), "activity");
   check($(".log .success"), "completed status");
+  save();
+  check(
+    !Object.hasOwn(JSON.parse(localStorage.luma), "history"),
+    "activity excluded from saved profile",
+  );
   await snap("activityTest");
   $("aside").hidden = true;
   nav("Settings");
   check($(".panel"), "settings");
+  const stored = localStorage.luma;
+  click("Clear run history");
+  nav("Activity");
+  check(
+    !$(".log") && !runHistory.length && localStorage.luma === stored,
+    "clear only session history",
+  );
+  nav("Settings");
   await snap("settingsTest");
   const status = await call("update-status");
   check(
@@ -218,7 +231,7 @@
   check(current.background && $(".mode-note"), "stored background selection");
   await run(current);
   check(
-    db.history[0].result.includes("Re-record"),
+    runHistory[0].result.includes("Re-record"),
     "coordinates blocked before playback",
   );
   const fieldClick = current.steps[1];
@@ -327,7 +340,7 @@
     "text field routing",
   );
   await run({ background: true, name: "Condition", steps: [a] });
-  check(db.history[0].result === "Completed", "background conditions");
+  check(runHistory[0].result === "Completed", "background conditions");
   await run({
     background: true,
     name: "Blocked",
@@ -340,7 +353,7 @@
     ],
   });
   check(
-    db.history[0].result.includes("one shortcut"),
+    runHistory[0].result.includes("one shortcut"),
     "unsupported branch preflight",
   );
   nav("Dashboard");
@@ -358,7 +371,7 @@
     background: true,
     steps: [{ type: "Web click", value: "#example" }],
   });
-  check(db.history[0].result.includes("Web open"), "missing web page");
+  check(runHistory[0].result.includes("Web open"), "missing web page");
   step(null, "Close");
   $("#val").value = "notepad";
   click("Save");
