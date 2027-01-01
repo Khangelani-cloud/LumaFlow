@@ -100,8 +100,15 @@ const input = (k, v = "", type = "text") =>
   `<input id="${k}" type="${type}" value="${esc(v)}">`;
 const choice = (k, arr, v) =>
   `<select id="${k}">${arr.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-function toast(s) {
+function resultTone(result) {
+  if (result === "Completed") return "success";
+  if (result === "Stopped" || result === "Completed with warnings")
+    return "warning";
+  return "error";
+}
+function toast(s, tone = "") {
   let t = $("aside");
+  t.className = tone;
   t.textContent = s;
   t.hidden = false;
   clearTimeout(toastTimer);
@@ -178,7 +185,7 @@ function render() {
       ? tabs() + tiles()
       : page === "Welcome"
         ? welcome()
-        : `<header>${brand}<span class="divider"></span>${["Dashboard", "Studio", "Activity"].map((p) => B(p, () => (p === "Studio" ? studio(current) : nav(p)), page === p ? "nav on" : "nav")).join("")}<em></em>${B(I("settings"), () => nav("Settings"), "plain", "Settings")}<span class="divider"></span>${win()}</header>${{ Dashboard: dashboard, Studio: editor, Activity: activity, Settings: settings }[page]()}<footer class="status"><b></b>${active ? "Running · " + esc(active.item.name) : "Ready"}<em></em>${B("", () => nav("Settings"), "link update-badge")}${B("Stop all　 " + stopKey, stop, "plain emergency")}</footer>`;
+        : `<header>${brand}<span class="divider"></span><div class="segments">${["Dashboard", "Studio", "Activity"].map((p) => B(p, () => (p === "Studio" ? studio(current) : nav(p)), page === p ? "nav on" : "nav")).join("")}</div><em></em>${B(I("settings"), () => nav("Settings"), "plain", "Settings")}<span class="divider"></span>${win()}</header>${{ Dashboard: dashboard, Studio: editor, Activity: activity, Settings: settings }[page]()}<footer class="status"><b></b>${active ? "Running · " + esc(active.item.name) : "Ready"}<em></em>${B("", () => nav("Settings"), "link update-badge")}${B("Stop all　 " + stopKey, stop, "plain emergency")}</footer>`;
   paintUpdates();
   lucide.createIcons();
   document
@@ -351,15 +358,16 @@ function buttonEdit(t) {
   };
   popup(
     "Button editor",
-    `<div class="row"><button class="tile preview">${tile(t)}</button><section>${field("Label", input("bn", t.name))}${field("Shortcut", input("hk", t.key))}${field("Icon", choice("ic", icons, t.icon))}<div class="row">${colors
+    `<div class="row"><button class="tile preview">${tile(t)}</button><section>${field("Label", input("bn", t.name))}${field("Shortcut", input("hk", t.key))}${field("Icon", choice("ic", icons, t.icon))}<div class="row palette">${colors
       .map((c) =>
         B(
           "",
-          (e) => {
+          () => {
             $("#color").value = c;
             preview();
           },
           "swatch",
+          "Color " + c,
         ).replace("<button", '<button style="background:' + c + '"'),
       )
       .join(
@@ -419,8 +427,14 @@ function buttonEdit(t) {
   }
   function preview() {
     $(".preview").innerHTML = tile(values());
+    modal.querySelectorAll(".swatch").forEach((button, i) => {
+      const selected = colors[i] === $("#color").value;
+      button.setAttribute("aria-pressed", selected);
+      button.innerHTML = selected ? I("check", 16) : "";
+    });
     lucide.createIcons();
   }
+  preview();
   $("#bn").oninput = $("#ic").onchange = preview;
 }
 const webActions = {
@@ -571,7 +585,7 @@ function editor() {
         )} </div>${cond(s) ? `<div class="branches"><span>Yes · ${esc(s.yes?.type)} ${esc(s.yes?.value)}</span><span>No · ${esc(s.no?.type)} ${esc(s.no?.value)}</span></div>` : ""}`,
     )
     .join("");
-  return `<div class="bar">${B(I("arrow-left"), () => nav("Dashboard"), "plain")}<h3>${esc(current.name)}</h3>${B(I("pencil"), () => buttonEdit(current), "plain")}<em></em>${[
+  return `<div class="bar">${B(I("arrow-left"), () => nav("Dashboard"), "plain")}<h3>${esc(current.name)}</h3>${B(I("pencil"), () => buttonEdit(current), "plain")}<em></em><div class="segments">${[
     "Simple",
     "Advanced",
   ]
@@ -582,12 +596,12 @@ function editor() {
           advanced = !!i;
           render();
         },
-        advanced === !!i ? "blue" : "",
+        advanced === !!i ? "nav on" : "nav",
       ),
     )
     .join(
       "",
-    )}　${modeControl()}　${B(I("play") + "Run", () => run(current), "blue")}</div>${current.background ? '<div class="mode-note">' + esc(backgroundHint(steps)) + "</div>" : ""}<article>${advanced ? "<nav><h3>Actions</h3>" + types.map((t) => B(icon(t) + t, () => step(null, t))).join("") + "</nav>" : ""}<section class="${advanced ? "dots" : ""}"><div class="flow" style="zoom:${advanced ? zoom : 1}"><h3>${advanced ? "▷ Start" : "Workflow steps"}</h3>${nodes}<div class="row">${B(I("circle-dot") + "Record more steps", () => record(current))}${B("+ Add step", () => step())}</div></div></section>${
+    )}</div>${modeControl()}${B(I("play") + "Run", () => run(current), "blue")}</div>${current.background ? '<div class="mode-note">' + esc(backgroundHint(steps)) + "</div>" : ""}<article>${advanced ? "<nav><h3>Actions</h3>" + types.map((t) => B(icon(t) + t, () => step(null, t))).join("") + "</nav>" : ""}<section class="${advanced ? "dots" : ""}"><div class="flow" style="zoom:${advanced ? zoom : 1}"><h3>${advanced ? "▷ Start" : "Workflow steps"}</h3>${nodes}<div class="row">${B(I("circle-dot") + "Record more steps", () => record(current))}${B("+ Add step", () => step())}</div></div></section>${
     advanced
       ? '<nav class="wide"><h3>Properties</h3>' +
         esc(steps[selected]?.type) +
@@ -962,7 +976,7 @@ async function run(item) {
 
   save();
   render();
-  toast(item.name + " · " + result);
+  toast(item.name + " · " + result, resultTone(result));
 }
 function stop() {
   if (rec) finish();
@@ -986,7 +1000,7 @@ function activity() {
   }</div><div class="panel"><h3>Run history</h3>${db.history
     .map(
       (h) =>
-        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span>${esc(h.result)}</span>${h.warnings?.length ? B("Warnings", () => popup("Run warnings", h.warnings.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${h.output?.length ? B("Results", () => popup("Browser results", h.output.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${B(
+        `<div class="row log"><strong>${esc(h.name)}</strong> ${esc(h.time)}　${h.duration}s <em></em><span class="result ${resultTone(h.result)}">${esc(h.result)}</span>${h.warnings?.length ? B("Warnings", () => popup("Run warnings", h.warnings.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${h.output?.length ? B("Results", () => popup("Browser results", h.output.map((text) => "<p>" + esc(text) + "</p>").join(""), () => modal.close(), "Done")) : ""}${B(
           "Open",
           () => {
             let t = all().find((t) => t.id === h.id);
@@ -1109,10 +1123,10 @@ function paintUpdates() {
   };
 }
 function settings() {
-  return `<section><h2>Settings</h2><div class="panel"><h3>Updates · <span id="appVersion"></span></h3>
+  return `<section class="settings-page"><h2>Settings</h2><div class="settings-cards"><div class="panel"><h3>${I("download")} Updates</h3><strong id="appVersion"></strong>
     <p role="status" id="updateStatus"></p><progress id="updateProgress" max="100" hidden></progress>
     <div id="updateControls" hidden>${field("Check automatically", '<input type="checkbox" id="automaticUpdates">')}<button id="checkUpdates"></button></div>
-    <hr><h3>Editor</h3>${toggle("Open in Advanced mode by default", db, "advanced")}<h3>Mini Deck</h3>${toggle("Always on top", db, "top")}${toggle("Show deck tabs", db, "tab")}${field(
+    </div><div class="panel"><h3>${I("sliders-horizontal")} Editor</h3>${toggle("Open in Advanced mode by default", db, "advanced")}<h3>Mini Deck</h3>${toggle("Always on top", db, "top")}${toggle("Show deck tabs", db, "tab")}${field(
       "Opacity",
       `<input type="range" min="40" value="${db.opacity}" data-change="${act(
         (x) => {
@@ -1120,13 +1134,13 @@ function settings() {
           save();
         },
       )}">`,
-    )}<h3>OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}<h3>Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
+    )}</div><div class="panel"><h3>${I("video")} OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}</div><div class="panel"><h3>${I("shield-check")} Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
       "Clear run history",
       () => {
         db.history = [];
         done();
       },
-    )}</div></section>`;
+    )}</div></div></section>`;
 }
 function overlay() {
   return `<div class="row">${brand} <b style="color:#ff525d">${paused ? "Paused" : "● Recording"}</b> <span id="count"></span><em></em>${B(paused ? "Resume" : "Pause", pause, "blue")}${B("■ Stop", stop, "red")}</div><div class="row">Mouse & shortcuts · Type below for the last clicked app<em></em>F8 Pause　 F9 Stop</div><div class="row"><input id="literal" maxlength="2000" placeholder="Text to send and record · never enter passwords">${B("Send text", sendText, "blue")}</div>`;

@@ -1,7 +1,5 @@
-// Exercise the real Windows downloader against a loopback fixture. Never launch an installer.
+// Exercise the Windows downloader. Never launch an installer.
 const { app } = require("electron");
-const { NsisUpdater } = require("electron-updater");
-const { createUpdates } = require("./updates");
 const { createServer } = require("node:http");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
@@ -10,7 +8,24 @@ const assert = require("node:assert/strict");
 const dir = fs.mkdtempSync(path.join(app.getPath("temp"), "lf-update-"));
 app.setPath("userData", dir);
 const useBuild = process.argv.includes("--package");
-if (useBuild) app.setVersion("0.1.0");
+const live = process.argv.includes("--live");
+const from = process.argv.indexOf("--from");
+const resources = from < 0 ? null : path.resolve(process.argv[from + 1]);
+const archive = resources && path.join(resources, "app.asar");
+if (live && (!useBuild || !archive))
+  throw Error("--live requires --package and --from <resources>");
+const { NsisUpdater } = require(
+  archive
+    ? path.join(archive, "node_modules/electron-updater")
+    : "electron-updater",
+);
+const { createUpdates } = require(
+  archive ? path.join(archive, "updates.js") : "./updates",
+);
+const previous = archive
+  ? require(path.join(archive, "package.json")).version
+  : "0.1.1";
+if (useBuild) app.setVersion(previous);
 const payload = Buffer.alloc(65536, 65);
 const version = useBuild ? require("./package.json").version : "999.1.1";
 const name = "LumaFlow-Setup-" + version + "-x64.exe";
@@ -42,11 +57,14 @@ const server = createServer((req, res) => {
   res.end(body);
 });
 async function run() {
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  if (!live)
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const updater = new NsisUpdater();
   updater.forceDevUpdateConfig = true;
   updater.logger = null;
-  updater.updateConfigPath = config;
+  updater.updateConfigPath = resources
+    ? path.join(resources, "app-update.yml")
+    : config;
   Object.defineProperty(updater.app, "baseCachePath", { value: dir });
   fs.writeFileSync(config, "updaterCacheDirName: cache\n");
   const setFeed = updater.setFeedURL.bind(updater);
@@ -57,6 +75,7 @@ async function run() {
         version +
         "/",
     );
+    if (live) return setFeed({ provider: "generic", url });
     setFeed({
       provider: "generic",
       url: "http://127.0.0.1:" + server.address().port + "/",
@@ -70,13 +89,16 @@ async function run() {
     installed = silent && relaunch;
   };
   const options = {
-    version: useBuild ? "0.1.0" : "0.1.1",
+    version: previous,
     portable: false,
     automatic: true,
     updater,
-    notify: (s) => events.push(s.phase),
+    notify: (s) => {
+      if (useBuild && events.at(-1) !== s.phase) console.log(s.phase);
+      events.push(s.phase);
+    },
     busy: () => active,
-    latest: async () => tag,
+    latest: live ? undefined : async () => tag,
     open: (url) => {
       opened = url;
     },
@@ -84,15 +106,38 @@ async function run() {
   const updates = createUpdates(options);
   assert.equal(updater.autoInstallOnAppQuit, false);
   if (useBuild) {
+    console.log(
+      "Testing",
+      previous,
+      "→",
+      version,
+      live ? "from GitHub" : "on loopback",
+    );
+    updater.on("error", (err) =>
+      console.log("Updater error", err.code || err.name),
+    );
     await updates.check();
     assert.equal(updates.status().phase, "ready");
+    assert.equal(updates.status().next, version);
     assert.ok(events.includes("downloading"));
+    const sha256 = async (file) => {
+      const hash = createHash("sha256");
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+      return hash.digest("hex");
+    };
+    assert.equal(
+      await sha256(updater.installerPath),
+      await sha256(path.join(__dirname, "dist", name)),
+    );
+    active = true;
+    assert.equal(await updates.install(), false);
     assert.equal(installed, false);
+    active = false;
     assert.equal(await updates.install(), true);
     assert.equal(installed, true);
     fs.unlinkSync(updater.installerPath);
     console.log(
-      "Verified packaged installer and latest.yml using the local update feed. Installation simulated.",
+      "Verified installer, manifest, busy guard and restart request. Installation simulated.",
     );
     return;
   }

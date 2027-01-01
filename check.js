@@ -17,12 +17,25 @@
   check(page === "Welcome", "welcome");
   click("Explore a sample deck");
   check($(".tile"), "dashboard");
+  const tileBounds = $(".tile").getBoundingClientRect();
+  check(
+    Math.abs(tileBounds.width - tileBounds.height) < 1,
+    "square deck tiles",
+  );
   await snap("dashTest");
   editDeck();
   check($(".wide"), "deck");
+  await snap("deckTest");
   click("Done");
   buttonEdit(D().items[0]);
   check(modal.open, "button");
+  $("#bn").focus();
+  await snap("buttonTest");
+  modal.querySelectorAll(".swatch")[1].click();
+  check(
+    $(".swatch[aria-pressed=true]")?.title === "Color " + colors[1],
+    "selected color",
+  );
   modal.close();
   studio();
   step(null, "Wait");
@@ -31,6 +44,7 @@
   check(current.steps.length === 2, "save");
   click("Advanced");
   check($(".dots"), "advanced");
+  await snap("studioTest");
   const a = {
     type: "If open",
     value: "NoSuchProcessLuma",
@@ -48,8 +62,12 @@
   check(db.history[0].result === "Completed", "playback");
   nav("Activity");
   check($(".log"), "activity");
+  check($(".log .success"), "completed status");
+  await snap("activityTest");
+  $("aside").hidden = true;
   nav("Settings");
   check($(".panel"), "settings");
+  await snap("settingsTest");
   const status = await call("update-status");
   check(
     status.phase === "disabled" && $("#updateControls").hidden,
@@ -89,8 +107,14 @@
   );
   check((await call("obs-settings", null)) === null, "forget OBS connection");
   nav("Dashboard");
+  $("aside").hidden = true;
   toggleMini();
   check($(".tabs"), "mini");
+  check(
+    $(".mini-close").getBoundingClientRect().right <= innerWidth,
+    "mini controls fit",
+  );
+  await snap("miniTest");
   function checkGrip() {
     check(
       getComputedStyle($(".mini-close")).webkitAppRegion === "no-drag",
@@ -142,6 +166,12 @@
   rec = { steps: [], start: Date.now() };
   render();
   check($(".record"), "overlay");
+  await call("size", "record", 750, 126);
+  await snap("overlayTest");
+  check(
+    $("#literal").getBoundingClientRect().bottom <= innerHeight,
+    "recording controls fit",
+  );
   handleEvent("capture", {
     type: "Click",
     selector: { Class: "Edit", Id: "15" },

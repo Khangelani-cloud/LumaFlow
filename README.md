@@ -23,6 +23,8 @@ Install Node.js, npm and the .NET 8 Windows Desktop SDK or a newer SDK with the 
 
 Run `npm run test:updates` to test the updater with a local server. After building, run `npm run test:updates -- --package` to test the actual installer download and checksum verification without installing it.
 
+To test the updater shipped in a previous build, append `--from "path/to/resources"` to the package test. Use a trusted LumaFlow release containing `app.asar` and `app-update.yml`. Add `--live` after publication to test GitHub discovery and download against the local build. The test isolates the cache, checks the downloaded bytes and intercepts the restart request before installation.
+
 For each stable release, increment the package version, build both executables and attach them alongside **latest.yml** from the same build and **SHA256SUMS.txt** to a draft GitHub release. Use a tag matching the package version, such as `v0.1.1`. Keep the generated filenames unchanged. Publish as the latest release only after all assets have uploaded. The updater uses full downloads and does not require a blockmap.
 
 ## Try it
