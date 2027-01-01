@@ -360,6 +360,52 @@
   );
   await uncertain({ ...transition, failure: "Retry", retries: 2 });
   check(sent === 1, "avoid repeating an unconfirmed transition");
+  nav("Dashboard");
+  pick(db.decks.length - 1);
+  current = D().items[0];
+  const removedId = current.id;
+  editDeck();
+  click("Delete deck");
+  check(
+    modal.textContent.includes("Utilities") &&
+      modal.textContent.includes("1 workflow"),
+    "deck deletion summary",
+  );
+  click("Cancel");
+  check(D().items[0].id === removedId && editing, "cancel deck deletion");
+  click("Delete deck");
+  click("Delete");
+  check(
+    !current &&
+      !editing &&
+      D().name === "Meetings" &&
+      !all().some((t) => t.id === removedId),
+    "remove deck and switch to neighbor",
+  );
+  check(
+    JSON.parse(localStorage.luma).decks.length === 3,
+    "persist deck deletion",
+  );
+  while (db.decks.length > 1) {
+    pick(0);
+    editDeck();
+    click("Delete deck");
+    click("Delete");
+  }
+  editDeck();
+  click("Delete deck");
+  check(modal.textContent.includes("last deck"), "last deck warning");
+  click("Delete");
+  check(
+    db.index === 0 && D().name === "My deck" && !D().items.length && $(".grid"),
+    "usable empty dashboard",
+  );
+  toggleMini();
+  check(
+    $(".deck-tabs").textContent.includes("My deck"),
+    "mini deck after deletion",
+  );
+  toggleMini();
   console.log("Stop key:", stopKey);
   return "Passed: simulated recording, persistence, onboarding, deck, button, studio, native state, foreground guard, playback, activity, settings, mini";
 })();

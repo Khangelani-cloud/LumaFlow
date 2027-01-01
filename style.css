@@ -119,6 +119,9 @@ button:active {
 .red {
   background: #da2736;
 }
+.delete-deck {
+  color: #ff8989;
+}
 article {
   display: flex;
   flex: 1;

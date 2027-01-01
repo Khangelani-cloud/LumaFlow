@@ -107,8 +107,8 @@ function toast(s) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), 3600);
 }
-function popup(title, content, ok, label = "Save") {
-  modal.innerHTML = `<h2>${title}</h2><section>${content}</section><footer>${B("Cancel", () => modal.close())}${B(label, ok, "blue")}</footer>`;
+function popup(title, content, ok, label = "Save", buttonClass = "blue") {
+  modal.innerHTML = `<h2>${title}</h2><section>${content}</section><footer>${B("Cancel", () => modal.close())}${B(label, ok, buttonClass)}</footer>`;
   modal.showModal();
   lucide.createIcons();
 }
@@ -280,6 +280,32 @@ function editDeck() {
   editing = true;
   render();
 }
+function deleteDeck() {
+  const d = D();
+  if (active && d.items.includes(active.item))
+    return toast("Stop the running workflow before deleting this deck.");
+  const count = d.items.length;
+  const name = $("#dn").value.trim() || d.name;
+  popup(
+    "Delete deck?",
+    `<p>Delete <strong>${esc(name)}</strong> and its ${count} ${count === 1 ? "workflow" : "workflows"}? This cannot be undone.</p>` +
+      (db.decks.length === 1
+        ? "<p>This is your last deck. A new empty deck will replace it.</p>"
+        : ""),
+    () => {
+      db.decks.splice(db.index, 1);
+      if (!db.decks.length) db.decks.push(deck("My deck"));
+      db.index = Math.min(db.index, db.decks.length - 1);
+      current = null;
+      selected = 0;
+      editing = false;
+      done();
+      toast("Deck deleted");
+    },
+    "Delete",
+    "red",
+  );
+}
 function inspector() {
   let d = D();
   return `<nav class="wide">${field("Deck name", input("dn", d.name))}${[
@@ -311,7 +337,7 @@ function inspector() {
       done();
     },
     "blue",
-  )}</nav>`;
+  )}<hr>${B(I("trash-2") + "Delete deck", deleteDeck, "plain delete-deck")}</nav>`;
 }
 function buttonEdit(t) {
   let orig = t;
