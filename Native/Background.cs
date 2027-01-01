@@ -82,7 +82,7 @@ partial class Native
             selector.WindowClass == "OBSBasic" && selector.Class == "QPushButton" && selector.Type == ControlType.Button.Id;
         if (obsButton && selector.Label == "Transition" && selector.Action == "Invoke" && value == "Invoke")
         {
-            Transition(obs, bound ?? Describe(root)).GetAwaiter().GetResult();
+            ObsCommand(obs, bound ?? Describe(root)).GetAwaiter().GetResult();
             return;
         }
         if (IsIconic(root)) throw new Exception("Restore " + app + " first. It can stay behind other windows.");
@@ -90,7 +90,7 @@ partial class Native
         var element = ResolveControl(window, selector);
         if (obsButton && element.Current.Name == "Transition" && value.EndsWith(",left"))
         {
-            Transition(obs, bound ?? Describe(root)).GetAwaiter().GetResult();
+            ObsCommand(obs, bound ?? Describe(root)).GetAwaiter().GetResult();
             return;
         }
         if (element.Current.ProcessId != window.Current.ProcessId || GetForegroundWindow() == root)

@@ -281,6 +281,7 @@ ipcMain.handle("control", async (e, op, ...a) => {
       if (
         background &&
         !query &&
+        type !== "Keys" &&
         (!["Click", "Text", "Scroll"].includes(type) || !a[0].selector)
       )
         throw Error("Unsupported background step");
@@ -324,10 +325,11 @@ ipcMain.handle("control", async (e, op, ...a) => {
         throw Error("Invalid action");
       const obs =
         background &&
-        type === "Click" &&
         /^obs64$/i.test(target) &&
-        a[0].selector?.Class === "QPushButton" &&
-        (!a[0].selector.Label || a[0].selector.Label === "Transition")
+        (type === "Keys" ||
+          (type === "Click" &&
+            a[0].selector?.Class === "QPushButton" &&
+            (!a[0].selector.Label || a[0].selector.Label === "Transition")))
           ? obsSettings(true)
           : undefined;
       return new Promise((ok, no) => {

@@ -53,10 +53,22 @@ In Studio, pick **Background** next to Run. This setting is saved per workflow a
 - Leave one matching target window open, restored and behind another application. Avoid interacting with it during playback. LumaFlow skips Focus steps and checks for a unique matching control.
 - Record a left click on a standard Windows Edit or RichEdit field, followed by Send text or a Text step targeting the same process. Background mode **appends at the end**. It does not place the caret at the recorded coordinates or replace selected text. Never enter secrets. Text stays in local workflow storage.
 - Compatible controls support button activation, toggles, selection and scrolling. Wheel distance is approximate. Wait and window-state conditions work in both modes.
-- Keys, dragging, coordinate-only input, non-left clicks, launching and window changes are blocked before the run. Control availability is checked at runtime. An unavailable control can stop a partially completed workflow. No automatic switch to foreground input occurs.
+- Dragging, coordinate-only input, non-left clicks, launching and window changes are blocked before the run. Control availability is checked at runtime. An unavailable control can stop a partially completed workflow. No automatic switch to foreground input occurs.
 - An application's own behavior (such as opening a dialog) can still change focus. UI Automation providers differ. Test workflows with disposable data. A completed action means its request returned, not that the application completed all downstream work.
 
 Run **background-apps.ps1** in Windows PowerShell from the repo after building. Close classic Notepad and Character Map first. Keep the interactive desktop idle during setup and testing. This script records controls, types into a separate foreground test window, checks background text in both applications, scrolls Notepad and toggles Character Map's Advanced view back to its original state.
+
+## Keyboard shortcuts
+
+Choose **Keys** in Studio. Click **Press keys to record shortcut**, press one combination, then choose the target process or pick its window. Click the field again to replace the shortcut. The field accepts letters, digits, Space, navigation and editing keys, and F1–F16 with Ctrl, Alt or Shift. F12 is reserved for Stop. Windows and globally registered shortcuts can intercept key presses during capture. Use **Enter SendKeys syntax manually** for those shortcuts or existing sequences.
+
+Foreground playback uses Windows SendKeys. Background playback sends a direct command to the selected window, one shortcut per step. It supports the following targets.
+
+- **Windows Edit and RichEdit fields** support Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Home and Ctrl+End. Copy, cut and paste share the Windows clipboard. If multiple fields are visible, record a click on the intended field first.
+- **Classic Windows menus** support a single matching enabled item with a displayed shortcut, such as F5 in classic Notepad. Apps with custom menus may require Foreground mode. A command that opens a dialog can interrupt your work.
+- **OBS Studio** uses [TriggerHotkeyByKeySequence](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md#triggerhotkeybykeysequence) with the connection below. Assign the combination to the desired action in OBS Settings → Hotkeys. OBS can accept a request even if no action is assigned.
+
+Unsupported background commands report an error. LumaFlow never sends those keys to the foreground as a fallback.
 
 ## OBS background transitions
 
@@ -73,6 +85,8 @@ The recorder tracks left, right and middle clicks, horizontal and vertical wheel
 The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images.
 
 ## Integration checks
+
+Run `./keys-test.ps1` after building, with classic Notepad and Character Map closed. Leave the desktop idle while it checks selection, caret movement, menu shortcuts, undo, instance isolation, foreground focus and pointer position.
 
 After building, run `./obs-test.ps1 -ObsPid 1234 -Port 4455` with the actual PID and port of a disposable, restored English portable OBS instance. Use two distinct blank scenes, Studio Mode, preview/program swapping and a short fade. Keep streaming and recording off. Enter the test server password at the prompt and leave the desktop idle. The test checks failed authentication and two transitions while typing in a separate foreground window.
 

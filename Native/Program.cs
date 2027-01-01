@@ -105,10 +105,10 @@ partial class Native
             {
                 using var input = JsonDocument.Parse(Console.ReadLine()!.TrimStart('\uFEFF'));
                 var payload = input.RootElement;
-                    if (payload.TryGetProperty("obs", out var connection)) obs = connection.Deserialize<ObsConnection>();
                 if (payload.ValueKind == JsonValueKind.String) value = payload.GetString();
                 else
                 {
+                    if (payload.TryGetProperty("obs", out var connection)) obs = connection.Deserialize<ObsConnection>();
                     value = payload.GetProperty("value").GetString(); if (payload.TryGetProperty("selector", out var element)) selector = element.Deserialize<ElementTarget>();
                     if (payload.TryGetProperty("window", out var win) && win.ValueKind == JsonValueKind.Object)
                     {
@@ -122,7 +122,8 @@ partial class Native
             }
             if (op.StartsWith("Background:", StringComparison.Ordinal))
             {
-                BackgroundAction(op.Substring(11), value, target, selector, obs);
+                if (op == "Background:Keys") BackgroundKeys(value, selector, obs);
+                else BackgroundAction(op.Substring(11), value, target, selector, obs);
                 return 0;
             }
             if (op is "Drag" or "Scroll" || op == "Click" || op == "Keys" || op == "Text")

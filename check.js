@@ -169,6 +169,55 @@
     "coordinates blocked before playback",
   );
   const fieldClick = current.steps[1];
+  step(null, "Keys");
+  const capture = $("#shortcut");
+  check(
+    capture && !$("#keyEditor").hidden && $("#val").parentElement.hidden,
+    "shortcut capture field",
+  );
+  capture.focus();
+  capture.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "T",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  check(
+    capture.value === "Ctrl + Shift + T" && $("#val").value === "^+t",
+    "capture shortcut",
+  );
+  $("#target").value = "obs64";
+  click("Save");
+  const keys = current.steps.at(-1);
+  check(
+    keys.type === "Keys" && keys.value === "^+t" && keys.app === "obs64",
+    "saved Keys",
+  );
+  step(keys);
+  check($("#shortcut").value === "Ctrl + Shift + T", "reload shortcut");
+  $("#shortcut").dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "F5",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  check($("#val").value === "{F5}", "replace shortcut");
+  click("Cancel");
+  current.steps.pop();
+  const keysPlan = backgroundPlan([
+    { type: "Focus", value: "obs64" },
+    keys,
+    fieldClick,
+    { type: "Keys", app: fieldClick.app, value: "^a" },
+  ]);
+  check(
+    keysPlan[0].skip && !keysPlan[1].skip && keysPlan[3].selector.Id === "15",
+    "background keys target",
+  );
   const transition = {
     type: "Click",
     app: "obs64",
@@ -208,11 +257,15 @@
     background: true,
     name: "Blocked",
     steps: [
-      { type: "If open", value: "notepad", yes: { type: "Keys", value: "^s" } },
+      {
+        type: "If open",
+        value: "notepad",
+        yes: { type: "Keys", app: "notepad", value: "^s^a" },
+      },
     ],
   });
   check(
-    db.history[0].result.includes("requires Foreground"),
+    db.history[0].result.includes("one shortcut"),
     "unsupported branch preflight",
   );
   nav("Dashboard");

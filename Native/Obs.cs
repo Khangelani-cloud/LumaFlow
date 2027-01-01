@@ -41,10 +41,10 @@ partial class Native
         return false;
     }
 
-    static async Task Transition(ObsConnection obs, WindowInfo target)
+    static async Task ObsCommand(ObsConnection obs, WindowInfo target, Shortcut shortcut = null)
     {
         if (obs == null || obs.port is < 1 or > 65535 || string.IsNullOrEmpty(obs.password))
-            throw new Exception("Set up OBS WebSocket in LumaFlow Settings for background transitions.");
+            throw new Exception("Set up OBS WebSocket in LumaFlow Settings for background actions.");
         using var timeout = new CancellationTokenSource(5000);
         var token = timeout.Token;
         using var http = new HttpMessageInvoker(new SocketsHttpHandler
@@ -99,18 +99,23 @@ partial class Native
             throw new Exception("Cannot connect to the selected OBS instance. Check WebSocket server, port, authentication and password in Settings.");
         }
         Verify(target);
-        const string requestType = "TriggerStudioModeTransition";
+        string requestType = shortcut == null ? "TriggerStudioModeTransition" : "TriggerHotkeyByKeySequence";
+        object requestData = shortcut == null ? new {} : new {
+            keyId = "OBS_KEY_" + shortcut.ObsKey,
+            keyModifiers = new { control = shortcut.Ctrl, shift = shortcut.Shift, alt = shortcut.Alt }
+        };
         var requestId = Guid.NewGuid().ToString();
         bool success;
         try
         {
-            await Send(new { op = 6, d = new { requestType, requestId } });
+            await Send(new { op = 6, d = new { requestType, requestId, requestData } });
             var response = await Receive(7);
             if (response.GetProperty("requestId").GetString() != requestId ||
                 response.GetProperty("requestType").GetString() != requestType) throw new Exception();
             success = response.GetProperty("requestStatus").GetProperty("result").GetBoolean();
         }
-        catch { throw new Exception("OBS transition sent but unconfirmed. Check Program before running again."); }
+        catch { throw new Exception(shortcut == null ? "OBS transition sent but unconfirmed. Check Program before running again." : "OBS shortcut sent but unconfirmed. Check OBS before running again."); }
+        if (!success && shortcut != null) throw new Exception("OBS rejected this shortcut. Check your OBS hotkey assignments.");
         if (!success) throw new Exception("OBS rejected the transition. Check Studio Mode and the preview scene.");
     }
 }

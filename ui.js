@@ -546,7 +546,13 @@ function editor() {
                   ? " · " + esc(targetDescription(s))
                   : "") +
                 "　" +
-                esc(s.type === "Drag" ? s.value.slice(0, 33) + "…" : s.value)),
+                esc(
+                  s.type === "Keys"
+                    ? shortcutLabel(s.value) || s.value
+                    : s.type === "Drag"
+                      ? s.value.slice(0, 33) + "…"
+                      : s.value,
+                )),
           () => {
             selected = i;
             step(s);
@@ -607,6 +613,16 @@ function step(s, type = "Wait") {
     "Workflow step",
     field("Action", choice("kind", types, v.type)) +
       field("Value", input("val", v.value)) +
+      '<div id="keyEditor" hidden>' +
+      field(
+        "Shortcut",
+        '<input id="shortcut" readonly placeholder="Press keys to record shortcut">',
+      ) +
+      field(
+        "Enter SendKeys syntax manually",
+        '<input id="manualKeys" type="checkbox">',
+      ) +
+      "</div>" +
       '<p id="hint"></p>' +
       B(
         "Browse…",
@@ -678,6 +694,15 @@ function step(s, type = "Wait") {
   );
   function hints() {
     let t = $("#kind").value;
+    if (
+      $("#val").dataset.type &&
+      t !== $("#val").dataset.type &&
+      (t === "Keys" || $("#val").dataset.type === "Keys")
+    )
+      $("#val").value = t === v.type ? v.value : "";
+    $("#val").dataset.type = t;
+    $("#val").parentElement.hidden = false;
+    $("#keyEditor").hidden = t !== "Keys";
     const action = t === "Click" && v.selector?.Action;
     if (action) $("#val").value = action;
     else if ($("#val").readOnly) $("#val").value = "";
@@ -700,11 +725,11 @@ function step(s, type = "Wait") {
           ? targetDescription(v) +
             " · Runs directly without moving the pointer. Record again to change the control."
           : "Screen pixels, e.g. 500,300,left",
-        Keys: "Windows SendKeys syntax, e.g. ^s or {ENTER}",
         Text: "Literal text. Stored locally in plain text.",
         Wait: "Milliseconds (0–600000)",
       }[t] ||
       "Process name without .exe, e.g. notepad";
+    if (t === "Keys") shortcutEditor($("#val"));
     const webHelp =
       isWeb(t) && t !== "Web open"
         ? "<p>Use CSS (e.g. #search), text:Next, label:Name or placeholder:Search. Choose one match.</p>"
@@ -792,13 +817,20 @@ function backgroundPlan(source) {
       fieldTarget = null;
       return;
     }
-    if (!["Click", "Scroll", "Text"].includes(step.type))
+    if (!["Click", "Scroll", "Text", "Keys"].includes(step.type))
       fail(step.type + " requires Foreground mode.");
     if (!step.app) fail("Missing target application.");
-    if (step.type === "Text") {
+    if (step.type === "Keys") {
+      if (!shortcutLabel(step.value))
+        fail("Record one shortcut per Keys step or use Foreground mode.");
+    }
+    if (step.type === "Text" || step.type === "Keys") {
+      if (step.type === "Keys" && fieldTarget?.app !== step.app) {
+        fieldTarget = null;
+        return;
+      }
       if (!fieldTarget || fieldTarget.app !== step.app)
         fail("Record a click on the destination text field before Text.");
-      step.selector = fieldTarget.selector;
       if (
         !step.rule ||
         (step.rule.mode === "Unique" &&
@@ -809,6 +841,17 @@ function backgroundPlan(source) {
           !step.rule.kind)
       )
         step.rule = fieldTarget.rule;
+      if (
+        step.type === "Text" ||
+        step.rule === fieldTarget.rule ||
+        (step.rule?.mode === fieldTarget.rule?.mode &&
+          (step.rule?.number || 1) === (fieldTarget.rule?.number || 1) &&
+          step.rule?.ref === fieldTarget.rule?.ref &&
+          step.rule?.identity?.handle === fieldTarget.rule?.identity?.handle &&
+          JSON.stringify(windowQuery(step)) ===
+            JSON.stringify(windowQuery(fieldTarget)))
+      )
+        step.selector = fieldTarget.selector;
       return;
     }
     fieldTarget = null;
@@ -826,13 +869,15 @@ function backgroundPlan(source) {
   steps.forEach((s, i) => validate(s, i + 1));
   if (!steps.some((s) => !s.skip))
     throw Error(
-      "No background actions. Add Text after a recorded field click.",
+      "No background actions. Add Text or Keys after a recorded field click.",
     );
   return steps;
 }
 function backgroundHint(steps) {
   try {
     backgroundPlan(steps);
+    if (steps.some((s) => s.type === "Keys"))
+      return "Background Keys supports Windows menu shortcuts, standard edit commands and configured OBS hotkeys. Other shortcuts require Foreground.";
     if (
       steps.some((s) => s.app === "obs64" && s.selector?.Label === "Transition")
     )
