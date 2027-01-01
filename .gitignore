@@ -1,3 +1,4 @@
 node_modules/
 Native/bin/
 Native/obj/
+dist/

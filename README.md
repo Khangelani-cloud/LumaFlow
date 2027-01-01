@@ -1,6 +1,17 @@
 # LumaFlow
 
-Early Windows desktop prototype. Requires Node.js, npm and the .NET 8 Windows Desktop SDK (a newer SDK with the .NET 8 desktop runtime also works). Double-click LumaFlow.cmd, or run npm ci and npm start. Run npm test for a separate temporary profile smoke test.
+## Download for Windows x64
+
+Choose one executable from the [latest GitHub release](https://github.com/Khangelani-cloud/LumaFlow/releases/latest).
+
+- **LumaFlow-Setup** installs LumaFlow and creates shortcuts.
+- **LumaFlow-Portable** runs without installation. It extracts temporary files at startup and stores your decks and settings in your Windows user profile.
+
+Both include Electron and the .NET runtime. Browser workflows also need Microsoft Edge. These early builds are unsigned. Check the file with `Get-FileHash .\LumaFlow-*.exe -Algorithm SHA256` in PowerShell and compare the result with the release checksums.
+
+## Build from source
+
+Install Node.js, npm and the .NET 8 Windows Desktop SDK or a newer SDK with the .NET 8 desktop runtime. Run `npm ci`, then `npm start`. Run `npm test` for a smoke test using a temporary profile. On Windows, `npm run dist` builds both x64 executables under `dist/`. The build does not publish them.
 
 ## Try it
 
@@ -35,7 +46,7 @@ Foreground playback searches the active window and requires a unique visible mat
 
 ## Browser workflows
 
-Requires installed Microsoft Edge. Install dependencies with `npm ci` when upgrading. In Dashboard choose **Add → Start with → Browser · Wikipedia search** and save. Edit the Web fill step to change the search term. Run it, then open **Activity → Results**. To build your own sequence, start a blank workflow and add **Web open** first. Browser steps always use a separate headless Edge session, even in a mixed foreground workflow.
+Requires installed Microsoft Edge. In Dashboard choose **Add → Start with → Browser · Wikipedia search** and save. Edit the Web fill step to change the search term. Run it, then open **Activity → Results**. To build your own sequence, start a blank workflow and add **Web open** first. Browser steps always use a separate headless Edge session, even in a mixed foreground workflow.
 
 - **Web open** navigates the shared page to an HTTP or HTTPS URL. Each workflow run starts signed out. Subsequent steps share session state until the run ends or is stopped.
 - **Web click**, **Web fill**, **Web press** and **Web select** interact with a single matching element. Supply the field text, a key such as Enter, or a dropdown option's visible label.
@@ -80,7 +91,7 @@ This integration targets the English **Transition** button in Windows OBS Studio
 
 ## Limits
 
-The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No installer, signing, import/export or unrestricted node graph yet.
+The recorder tracks left, right and middle clicks, horizontal and vertical wheel deltas, timed drag paths, navigation keys and selected Ctrl shortcuts. The mouse path is sampled and capped at 3,000 intermediate points. Drags longer than 60 seconds cannot be replayed. The recorder can miss very short key presses and does not capture hover movement, touch gestures or general typing. Timing is approximate. Foreground playback needs focus for physical input. Use Pause before entering private information. App names, timings, click positions, steps, explicit text and recent history stay in plaintext in Electron profile local storage. No cloud sync. No signing, import/export or unrestricted node graph yet.
 
 The interface uses Electron and local Lucide icons. Native/ contains the Windows helper. Design/v2 contains the reference images.
 

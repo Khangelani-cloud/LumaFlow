@@ -13,17 +13,16 @@ const { spawn, execFile } = require("child_process"),
   path = require("path"),
   fs = require("fs");
 const test = process.argv.includes("--check");
-const instanceTest = test && process.argv.includes("--instances");
+const instanceTest = test && !app.isPackaged && process.argv.includes("--instances");
 const testPids = new Set();
 if (test)
   app.setPath(
     "userData",
     fs.mkdtempSync(path.join(app.getPath("temp"), "lf-")),
   );
-const native = path.join(
-  __dirname,
-  "Native/bin/Release/net8.0-windows/Native.exe",
-);
+const native = app.isPackaged
+  ? path.join(process.resourcesPath, "native", "Native.exe")
+  : path.join(__dirname, "Native/bin/Release/net8.0-windows/Native.exe");
 const obsFile = path.join(app.getPath("userData"), "obs.json");
 function obsSettings(includePassword = false) {
   if (!fs.existsSync(obsFile)) return null;
@@ -418,19 +417,19 @@ app.whenReady().then(async () => {
     try {
       console.log(
         await w.webContents.executeJavaScript(
-          fs.readFileSync("check.js", "utf8"),
+          fs.readFileSync(path.join(__dirname, "check.js"), "utf8"),
         ),
       );
-      if (process.argv.includes("--live-web"))
+      if (!app.isPackaged && process.argv.includes("--live-web"))
         console.log(
           await w.webContents.executeJavaScript(
-            fs.readFileSync("web-check.js", "utf8"),
+            fs.readFileSync(path.join(__dirname, "web-check.js"), "utf8"),
           ),
         );
       if (instanceTest)
         console.log(
           await w.webContents.executeJavaScript(
-            fs.readFileSync("instance-check.js", "utf8"),
+            fs.readFileSync(path.join(__dirname, "instance-check.js"), "utf8"),
           ),
         );
       app.exit(0);
