@@ -50,6 +50,29 @@
   check($(".log"), "activity");
   nav("Settings");
   check($(".panel"), "settings");
+  const status = await call("update-status");
+  check(
+    status.phase === "disabled" && $("#updateControls").hidden,
+    "no online checks in tests",
+  );
+  const update = { version: "0.1.1", next: "0.1.2", automatic: true };
+  handleEvent("updates", { ...update, phase: "downloading", percent: 37 });
+  check(
+    $("#updateProgress").value === 37 && $("#checkUpdates").disabled,
+    "update progress",
+  );
+  handleEvent("updates", { ...update, phase: "ready" });
+  check(
+    !$(".update-badge").hidden &&
+      $("#checkUpdates").textContent.includes("Restart"),
+    "restart offered",
+  );
+  handleEvent("updates", { ...update, phase: "portable", portable: true });
+  check(
+    $("#checkUpdates").textContent === "Download portable",
+    "portable link",
+  );
+  handleEvent("updates", status);
   await configureObs();
   check(
     $("#obsPort").value === "4455" && $("#obsPassword").type === "password",

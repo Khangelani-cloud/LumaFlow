@@ -9,9 +9,21 @@ Choose one executable from the [latest GitHub release](https://github.com/Khange
 
 Both include Electron and the .NET runtime. Browser workflows also need Microsoft Edge. These early builds are unsigned. Check the file with `Get-FileHash .\LumaFlow-*.exe -Algorithm SHA256` in PowerShell and compare the result with the release checksums.
 
+## Updates
+
+Starting with v0.1.1, LumaFlow checks GitHub for a newer stable release shortly after launch and every six hours. Under **Settings → Updates**, turn off automatic checks or choose **Check for updates** at any time. Development builds and smoke tests skip online checks.
+
+- **Installed copies** download the Windows x64 installer in the background. LumaFlow verifies its SHA-512 checksum against the release manifest and shows a link in the status bar when ready. Choose **Restart and install** and confirm when you're finished. Closing the app normally does not install the update. Updates cannot restart the app while recording or running a workflow.
+- **Portable copies** offer the matching portable download. Close LumaFlow and replace the old file manually to keep using portable mode.
+- **Version 0.1.0** needs one manual upgrade from the releases page. Decks and settings use the same Windows profile.
+
 ## Build from source
 
 Install Node.js, npm and the .NET 8 Windows Desktop SDK or a newer SDK with the .NET 8 desktop runtime. Run `npm ci`, then `npm start`. Run `npm test` for a smoke test using a temporary profile. On Windows, `npm run dist` builds both x64 executables under `dist/`. The build does not publish them.
+
+Run `npm run test:updates` to test the updater with a local server. After building, run `npm run test:updates -- --package` to test the actual installer download and checksum verification without installing it.
+
+For each stable release, increment the package version, build both executables and attach them alongside **latest.yml** from the same build and **SHA256SUMS.txt** to a draft GitHub release. Use a tag matching the package version, such as `v0.1.1`. Keep the generated filenames unchanged. Publish as the latest release only after all assets have uploaded. The updater uses full downloads and does not require a blockmap.
 
 ## Try it
 

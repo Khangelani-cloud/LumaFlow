@@ -7,13 +7,15 @@ const {
   globalShortcut: g,
   dialog,
   safeStorage,
+  shell,
   screen,
 } = require("electron");
 const { spawn, execFile } = require("child_process"),
   path = require("path"),
   fs = require("fs");
 const test = process.argv.includes("--check");
-const instanceTest = test && !app.isPackaged && process.argv.includes("--instances");
+const instanceTest =
+  test && !app.isPackaged && process.argv.includes("--instances");
 const testPids = new Set();
 if (test)
   app.setPath(
@@ -48,6 +50,26 @@ let w,
 const send = (...args) => {
   if (w && !w.isDestroyed()) w.webContents.send("event", ...args);
 };
+let updates;
+const updateOptOut = path.join(app.getPath("userData"), "updates-disabled");
+function startUpdates() {
+  if (test || !app.isPackaged || process.platform !== "win32") return;
+  const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+  updates = require("./updates").createUpdates({
+    version: app.getVersion(),
+    portable,
+    automatic: !fs.existsSync(updateOptOut),
+    updater: portable ? null : require("electron-updater").autoUpdater,
+    notify: (state) => send("updates", state),
+    busy: () => busy || !!rec || mode === "record",
+    open: (url) => shell.openExternal(url),
+  });
+  function scheduledCheck() {
+    if (updates.status().automatic) void updates.check();
+  }
+  setTimeout(scheduledCheck, 10000).unref();
+  setInterval(scheduledCheck, 6 * 60 * 60 * 1000).unref();
+}
 async function drainRecorder() {
   const child = rec;
   if (!child) return;
@@ -108,6 +130,36 @@ function resize(m, width, height, top = true, opacity = 1) {
 }
 ipcMain.handle("control", async (e, op, ...a) => {
   switch (op) {
+    case "update-status":
+      return (
+        updates?.status() ?? { version: app.getVersion(), phase: "disabled" }
+      );
+    case "update-check":
+      void updates?.check();
+      return;
+    case "update-automatic":
+      if (!updates || typeof a[0] !== "boolean") return;
+      if (a[0]) fs.rmSync(updateOptOut, { force: true });
+      else fs.writeFileSync(updateOptOut, "");
+      updates.setAutomatic(a[0]);
+      return;
+    case "update-install": {
+      if (!updates || busy || rec || mode === "record") return false;
+      const state = updates.status();
+      if (
+        state.phase === "ready" &&
+        dialog.showMessageBoxSync(w, {
+          message: "Restart LumaFlow to install version " + state.next + "?",
+          detail:
+            "LumaFlow will close and reopen. Your decks and settings will be kept.",
+          buttons: ["Cancel", "Restart and install"],
+          defaultId: 0,
+          cancelId: 0,
+        }) !== 1
+      )
+        return true;
+      return updates.install();
+    }
     case "obs-settings":
       if (a[0] === null) fs.rmSync(obsFile, { force: true });
       else if (a[0]) {
@@ -412,9 +464,15 @@ app.whenReady().then(async () => {
     end();
     app.exit(1);
   });
+  startUpdates();
   await w.loadFile("index.html");
   if (test)
     try {
+      if (app.isPackaged) {
+        require("./updates");
+        require("electron-updater");
+        fs.accessSync(path.join(process.resourcesPath, "app-update.yml"));
+      }
       console.log(
         await w.webContents.executeJavaScript(
           fs.readFileSync(path.join(__dirname, "check.js"), "utf8"),

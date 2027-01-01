@@ -178,7 +178,8 @@ function render() {
       ? tabs() + tiles()
       : page === "Welcome"
         ? welcome()
-        : `<header>${brand}<span class="divider"></span>${["Dashboard", "Studio", "Activity"].map((p) => B(p, () => (p === "Studio" ? studio(current) : nav(p)), page === p ? "nav on" : "nav")).join("")}<em></em>${B(I("settings"), () => nav("Settings"), "plain", "Settings")}<span class="divider"></span>${win()}</header>${{ Dashboard: dashboard, Studio: editor, Activity: activity, Settings: settings }[page]()}<footer class="status"><b></b>${active ? "Running · " + esc(active.item.name) : "Ready"}<em></em>${B("Stop all　 " + stopKey, stop, "plain emergency")}</footer>`;
+        : `<header>${brand}<span class="divider"></span>${["Dashboard", "Studio", "Activity"].map((p) => B(p, () => (p === "Studio" ? studio(current) : nav(p)), page === p ? "nav on" : "nav")).join("")}<em></em>${B(I("settings"), () => nav("Settings"), "plain", "Settings")}<span class="divider"></span>${win()}</header>${{ Dashboard: dashboard, Studio: editor, Activity: activity, Settings: settings }[page]()}<footer class="status"><b></b>${active ? "Running · " + esc(active.item.name) : "Ready"}<em></em>${B("", () => nav("Settings"), "link update-badge")}${B("Stop all　 " + stopKey, stop, "plain emergency")}</footer>`;
+  paintUpdates();
   lucide.createIcons();
   document
     .querySelectorAll("[data-change]")
@@ -898,7 +899,12 @@ function foreground(steps) {
   );
 }
 async function run(item) {
-  if (active || rec || modal.open)
+  if (
+    active ||
+    rec ||
+    modal.open ||
+    ["verifying", "installing"].includes(updateState.phase)
+  )
     return toast("Finish the current task first");
   if (!item.steps.length) return studio(item);
   let job = (active = {
@@ -1042,22 +1048,85 @@ async function configureObs() {
     { once: true },
   );
 }
+let updateState = { phase: "disabled" };
+function paintUpdates() {
+  const { phase, next, version, automatic, portable, percent } = updateState;
+  const ready = phase === "ready" || phase === "portable";
+  const badge = $(".update-badge");
+  if (badge) {
+    badge.hidden = !ready;
+    badge.textContent = "Update " + next + " available";
+  }
+  if (!$("#updateStatus")) return;
+  $("#appVersion").textContent = version
+    ? "LumaFlow " + version + (portable ? " · Portable" : "")
+    : "LumaFlow";
+  $("#updateStatus").textContent = {
+    disabled: "Updates are disabled in development and test builds.",
+    idle: automatic
+      ? "Checks on startup and every six hours."
+      : "Automatic checks are off.",
+    checking: "Checking GitHub for updates…",
+    current: "You’re up to date.",
+    downloading: "Downloading " + next + " · " + percent + "%",
+    portable:
+      "Version " +
+      next +
+      " is available. Download the portable file and replace the old copy after closing LumaFlow.",
+    ready:
+      "Version " + next + " is ready. Restart when you’re finished working.",
+    verifying: "Verifying download…",
+    installing: "Restarting LumaFlow…",
+    error: "Update failed. Check your connection and try again.",
+  }[phase];
+  $("#updateProgress").hidden = phase !== "downloading";
+  $("#updateProgress").value = percent || 0;
+  $("#updateControls").hidden = phase === "disabled";
+  $("#automaticUpdates").checked = !!automatic;
+  $("#automaticUpdates").onchange = async (e) => {
+    try {
+      await call("update-automatic", e.target.checked);
+    } catch {
+      paintUpdates();
+      toast("Could not save update preferences");
+    }
+  };
+  const button = $("#checkUpdates");
+  button.textContent = ready
+    ? portable
+      ? "Download portable"
+      : "Restart and install"
+    : "Check for updates";
+  button.disabled = !ready && !["idle", "error", "current"].includes(phase);
+  button.onclick = async () => {
+    try {
+      if (!ready) return await call("update-check");
+      if (active || rec || !(await call("update-install")))
+        toast("Finish any running workflow or recording before updating.");
+    } catch {
+      toast("Could not start the update.");
+    }
+  };
+}
 function settings() {
-  return `<section><h2>Settings</h2><div class="panel"><h3>Editor</h3>${toggle("Open in Advanced mode by default", db, "advanced")}<h3>Mini Deck</h3>${toggle("Always on top", db, "top")}${toggle("Show deck tabs", db, "tab")}${field(
-    "Opacity",
-    `<input type="range" min="40" value="${db.opacity}" data-change="${act(
-      (x) => {
-        db.opacity = +x.value;
-        save();
+  return `<section><h2>Settings</h2><div class="panel"><h3>Updates · <span id="appVersion"></span></h3>
+    <p role="status" id="updateStatus"></p><progress id="updateProgress" max="100" hidden></progress>
+    <div id="updateControls" hidden>${field("Check automatically", '<input type="checkbox" id="automaticUpdates">')}<button id="checkUpdates"></button></div>
+    <hr><h3>Editor</h3>${toggle("Open in Advanced mode by default", db, "advanced")}<h3>Mini Deck</h3>${toggle("Always on top", db, "top")}${toggle("Show deck tabs", db, "tab")}${field(
+      "Opacity",
+      `<input type="range" min="40" value="${db.opacity}" data-change="${act(
+        (x) => {
+          db.opacity = +x.value;
+          save();
+        },
+      )}">`,
+    )}<h3>OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}<h3>Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
+      "Clear run history",
+      () => {
+        db.history = [];
+        done();
       },
-    )}">`,
-  )}<h3>OBS Studio</h3><p>Run recorded Studio Mode transitions in the background without changing focus.</p>${B("Configure OBS", configureObs)}<h3>Privacy</h3><p>Workflows and history are stored locally. Avoid secrets in text steps.</p>${B(
-    "Clear run history",
-    () => {
-      db.history = [];
-      done();
-    },
-  )}</div></section>`;
+    )}</div></section>`;
 }
 function overlay() {
   return `<div class="row">${brand} <b style="color:#ff525d">${paused ? "Paused" : "● Recording"}</b> <span id="count"></span><em></em>${B(paused ? "Resume" : "Pause", pause, "blue")}${B("■ Stop", stop, "red")}</div><div class="row">Mouse & shortcuts · Type below for the last clicked app<em></em>F8 Pause　 F9 Stop</div><div class="row"><input id="literal" maxlength="2000" placeholder="Text to send and record · never enter passwords">${B("Send text", sendText, "blue")}</div>`;
@@ -1151,6 +1220,11 @@ async function finish() {
   studio(t);
 }
 function handleEvent(event, x) {
+  if (event === "updates") {
+    updateState = x;
+    paintUpdates();
+    return;
+  }
   if (event === "shortcut") {
     stopKey = x;
     let b = $(".emergency");
@@ -1207,5 +1281,6 @@ function handleEvent(event, x) {
   }
 }
 host.on(handleEvent);
+call("update-status").then((state) => handleEvent("updates", state));
 if (db.ready) persist();
 render();

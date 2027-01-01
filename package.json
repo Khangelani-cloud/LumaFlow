@@ -1,6 +1,6 @@
 {
   "name": "lumaflow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "productName": "LumaFlow",
   "description": "Desktop automation and customizable shortcut decks for Windows",
   "author": "Khangelani-cloud",
@@ -9,14 +9,17 @@
     "build": "dotnet build Native -c Release",
     "dist": "dotnet publish Native -c Release -r win-x64 --self-contained true -p:PublishDir=bin/publish/win-x64/ && electron-builder --win nsis portable --x64 --publish never",
     "start": "npm run build && electron .",
+    "test:updates": "electron update-check.js",
     "test:web": "npm run build && electron . --check --live-web",
     "test:instances": "npm run build && electron . --check --instances",
     "test:desktop": "npm run build && node cross-test.js",
     "test": "npm run build && electron . --check"
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "lucide": "^0.468.0",
-    "playwright-core": "^1.66.1"
+    "playwright-core": "^1.66.1",
+    "semver": "7.8.6"
   },
   "devDependencies": {
     "electron": "^42.1.0",
@@ -25,17 +28,48 @@
   },
   "build": {
     "appId": "com.khangelani.lumaflow",
+    "publish": {
+      "provider": "github",
+      "owner": "Khangelani-cloud",
+      "repo": "LumaFlow",
+      "releaseType": "draft"
+    },
     "electronDist": "node_modules/electron/dist",
     "files": [
-      "main.js", "bridge.js", "browser.js", "ui.js", "windows.js",
-      "window-editor.js", "shortcuts.js", "index.html", "style.css", "check.js",
-      "!node_modules/lucide/dist/esm/**", "!node_modules/lucide/dist/cjs/**"
+      "main.js",
+      "updates.js",
+      "bridge.js",
+      "browser.js",
+      "ui.js",
+      "windows.js",
+      "window-editor.js",
+      "shortcuts.js",
+      "index.html",
+      "style.css",
+      "check.js",
+      "!node_modules/lucide/dist/esm/**",
+      "!node_modules/lucide/dist/cjs/**"
     ],
     "extraResources": [
-      { "from": "Native/bin/publish/win-x64", "to": "native", "filter": ["**/*", "!*.pdb"] }
+      {
+        "from": "Native/bin/publish/win-x64",
+        "to": "native",
+        "filter": [
+          "**/*",
+          "!*.pdb"
+        ]
+      }
     ],
-    "win": { "icon": "build/icon.png" },
-    "nsis": { "artifactName": "LumaFlow-Setup-${version}-x64.exe", "oneClick": false, "allowToChangeInstallationDirectory": true },
-    "portable": { "artifactName": "LumaFlow-Portable-${version}-x64.exe" }
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "artifactName": "LumaFlow-Setup-${version}-x64.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "LumaFlow-Portable-${version}-x64.exe"
+    }
   }
 }
